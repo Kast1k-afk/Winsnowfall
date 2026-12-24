@@ -430,7 +430,7 @@ fn main() {
             "--toggle" => toggle = true,
             "--generic" => generic = true,
             "--version" => {
-                let text = win32::wide("Winsnowfall 0.3.0 (Rust edition)");
+                let text = win32::wide("Winsnowfall 0.3.1 (Rust edition)");
                 let cap = win32::wide("Winsnowfall");
                 unsafe { win32::MessageBoxW(std::ptr::null_mut(), text.as_ptr(), cap.as_ptr(), win32::MB_OK | win32::MB_ICONINFORMATION) };
                 return;
