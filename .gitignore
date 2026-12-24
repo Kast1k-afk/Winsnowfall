@@ -1,7 +1,7 @@
+target/
 bin/
 obj/
 release/
-rust/target/
 *.zip
 .vs/
 *.user
