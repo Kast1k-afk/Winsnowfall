@@ -32,11 +32,12 @@ const PALETTES: [PalettePreset; 5] = [
 pub static LIVE_DIRTY: AtomicBool = AtomicBool::new(false);
 pub static OPEN_FILE_REQ: AtomicBool = AtomicBool::new(false);
 
-// Accent: authentic macOS dark-mode system blue (#0A84FF)
-const ACCENT: [f32; 3] = [0.039, 0.518, 1.0];
-const TEXT_PRI: [f32; 3] = [0.945, 0.949, 0.965];
-const TEXT_SEC: [f32; 3] = [0.580, 0.596, 0.635];
-const TEXT_VAL: [f32; 3] = [0.745, 0.765, 0.808];
+// Pure monochrome frosted glass — zero colored UI accents
+const ACCENT: [f32; 3] = [0.95, 0.95, 0.97];
+const TEXT_PRI: [f32; 3] = [0.96, 0.96, 0.97];
+const TEXT_SEC: [f32; 3] = [0.62, 0.62, 0.65];
+const TEXT_VAL: [f32; 3] = [0.80, 0.80, 0.83];
+const TEXT_DARK: [f32; 3] = [0.07, 0.07, 0.09];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hit {
@@ -556,75 +557,90 @@ fn render(st: &mut GlassUi) {
         st.buf.fill(0);
     }
 
-    // Base translucent smoked acrylic tint (alpha kept low so REAL live OS blur shines through
-    // exactly like Windows 11 File Explorer Acrylic/Mica!)
+    // Base translucent smoked monochrome glass + fine matte frosted noise grain
+    // (real live OS Acrylic blur shines right through from behind the window)
     for y in 0..WIN_H {
         let vy = y as f32 / WIN_H as f32;
-        let r = 0.08 + 0.02 * (1.0 - vy);
-        let g = 0.09 + 0.02 * (1.0 - vy);
-        let b = 0.11 + 0.02 * (1.0 - vy);
-        let sheen = if vy < 0.18 {
-            let t = 1.0 - vy / 0.18;
-            t * t * 0.045
+        let base = 0.09 + 0.025 * (1.0 - vy);
+        let sheen = if vy < 0.22 {
+            let t = 1.0 - vy / 0.22;
+            t * t * 0.05
         } else {
             0.0
         };
-        let a = 0.34 + 0.08 * vy;
+        let a = 0.34 + 0.09 * vy;
         let row = (y * WIN_W) as usize;
+        let hy = (y as u32).wrapping_mul(668265263);
         for x in 0..WIN_W {
-            blend_px(&mut st.buf[row + x as usize], r + sheen, g + sheen, b + sheen, a);
+            // Fast deterministic monochrome frosted glass grain
+            let mut h = (x as u32).wrapping_mul(374761393).wrapping_add(hy);
+            h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+            let grain = (((h ^ (h >> 16)) & 0xFF) as f32 * (1.0 / 255.0) - 0.5) * 0.045;
+            let lum = (base + sheen + grain).clamp(0.0, 1.0);
+            blend_px(&mut st.buf[row + x as usize], lum, lum, lum + 0.008, a);
         }
     }
 
-    // Crisp 1px inner glass edge bevel matching DWM rounded window
+    // Crisp 1px bright frosted hairline border around the entire glass panel
     stroke_rrect(
         &mut st.buf,
         RectF { x: 0.5, y: 0.5, w: WIN_W as f32 - 1.0, h: WIN_H as f32 - 1.0 },
         8.0,
         1.0,
         [1.0, 1.0, 1.0],
-        0.14,
+        0.22,
     );
 
-    // macOS traffic-light window dots (close red + muted dim dots)
+    // Minimal monochrome close control (top-left)
     let (ccx, ccy) = close_dot_center();
     let close_hov = st.hover == Hit::Close;
-    fill_circle(&mut st.buf, ccx, ccy, 6.0, [1.0, 0.373, 0.341], if close_hov { 1.0 } else { 0.92 });
-    if close_hov {
-        draw_line_aa(&mut st.buf, ccx - 2.6, ccy - 2.6, ccx + 2.6, ccy + 2.6, 1.2, [0.28, 0.04, 0.04], 0.9);
-        draw_line_aa(&mut st.buf, ccx + 2.6, ccy - 2.6, ccx - 2.6, ccy + 2.6, 1.2, [0.28, 0.04, 0.04], 0.9);
-    }
-    fill_circle(&mut st.buf, ccx + 20.0, ccy, 6.0, [1.0, 1.0, 1.0], 0.14);
-    fill_circle(&mut st.buf, ccx + 40.0, ccy, 6.0, [1.0, 1.0, 1.0], 0.14);
+    fill_circle(
+        &mut st.buf,
+        ccx,
+        ccy,
+        7.5,
+        [1.0, 1.0, 1.0],
+        if close_hov { 0.28 } else { 0.11 },
+    );
+    stroke_rrect(
+        &mut st.buf,
+        RectF { x: ccx - 7.5, y: ccy - 7.5, w: 15.0, h: 15.0 },
+        7.5,
+        1.0,
+        [1.0, 1.0, 1.0],
+        if close_hov { 0.45 } else { 0.18 },
+    );
+    draw_line_aa(&mut st.buf, ccx - 2.6, ccy - 2.6, ccx + 2.6, ccy + 2.6, 1.2, [1.0, 1.0, 1.0], if close_hov { 0.95 } else { 0.65 });
+    draw_line_aa(&mut st.buf, ccx + 2.6, ccy - 2.6, ccx - 2.6, ccy + 2.6, 1.2, [1.0, 1.0, 1.0], if close_hov { 0.95 } else { 0.65 });
 
     // Subtle titlebar hairline separator
-    draw_hline(&mut st.buf, PAD as f32 + 1.0, PAD as f32 + CARD_W as f32 - 1.0, PAD as f32 + 42.0, [1.0, 1.0, 1.0], 0.06);
+    draw_hline(&mut st.buf, PAD as f32 + 1.0, PAD as f32 + CARD_W as f32 - 1.0, PAD as f32 + 42.0, [1.0, 1.0, 1.0], 0.12);
 
-    // Segmented Preset Control (macOS dark style)
+    // Segmented Preset Control (pure monochrome glass)
     let p_bar = preset_bar_rect();
-    fill_rrect(&mut st.buf, p_bar, 7.0, [1.0, 1.0, 1.0], 0.065);
-    stroke_rrect(&mut st.buf, p_bar, 7.0, 1.0, [1.0, 1.0, 1.0], 0.06);
+    fill_rrect(&mut st.buf, p_bar, 7.0, [1.0, 1.0, 1.0], 0.06);
+    stroke_rrect(&mut st.buf, p_bar, 7.0, 1.0, [1.0, 1.0, 1.0], 0.12);
     for i in 0..3 {
         let r = preset_rect(i);
         let active = st.active_preset == Some(i);
         let hov = st.hover == Hit::Preset(i);
         if active {
-            fill_rrect(&mut st.buf, r, 5.5, [0.22, 0.24, 0.28], 0.95);
-            stroke_rrect(&mut st.buf, r, 5.5, 1.0, [1.0, 1.0, 1.0], 0.12);
+            fill_rrect(&mut st.buf, r, 5.5, [1.0, 1.0, 1.0], 0.20);
+            stroke_rrect(&mut st.buf, r, 5.5, 1.0, [1.0, 1.0, 1.0], 0.34);
         } else if hov {
-            fill_rrect(&mut st.buf, r, 5.5, [1.0, 1.0, 1.0], 0.055);
+            fill_rrect(&mut st.buf, r, 5.5, [1.0, 1.0, 1.0], 0.08);
         }
     }
 
-    // Grouped inset cards
+    // Grouped inset cards (ultra-clean translucent glass planes)
     let card_particles = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 114.0, w: CARD_W as f32 - 36.0, h: 136.0 };
     let card_behavior = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 276.0, w: CARD_W as f32 - 36.0, h: 104.0 };
     let card_physics = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 398.0, w: CARD_W as f32 - 36.0, h: 154.0 };
     let card_palette = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 560.0, w: CARD_W as f32 - 36.0, h: 34.0 };
 
     for grp in [card_particles, card_behavior, card_physics, card_palette] {
-        fill_rrect(&mut st.buf, grp, 10.0, [1.0, 1.0, 1.0], 0.042);
-        stroke_rrect(&mut st.buf, grp, 10.0, 1.0, [1.0, 1.0, 1.0], 0.068);
+        fill_rrect(&mut st.buf, grp, 10.0, [1.0, 1.0, 1.0], 0.055);
+        stroke_rrect(&mut st.buf, grp, 10.0, 1.0, [1.0, 1.0, 1.0], 0.13);
     }
 
     // Hairline separators inside grouped cards
@@ -657,35 +673,39 @@ fn render(st: &mut GlassUi) {
         fill_circle(&mut st.buf, knob_x, knob_y, if active { 6.8 } else { 6.0 }, [0.97, 0.97, 0.99], 1.0);
     }
 
-    // FPS segmented control inside ЧАСТИЦЫ card
+    // FPS segmented control inside ЧАСТИЦЫ card (monochrome frosted)
     let f_bar = fps_bar_rect();
     fill_rrect(&mut st.buf, f_bar, 6.0, [1.0, 1.0, 1.0], 0.06);
+    stroke_rrect(&mut st.buf, f_bar, 6.0, 1.0, [1.0, 1.0, 1.0], 0.12);
     for i in 0..FPS_OPTIONS.len() {
         let r = fps_rect(i);
         let active = st.cfg.fps == FPS_OPTIONS[i];
         let hov = st.hover == Hit::Fps(i);
         if active {
-            fill_rrect(&mut st.buf, r, 4.5, [0.22, 0.24, 0.28], 0.95);
-            stroke_rrect(&mut st.buf, r, 4.5, 1.0, [1.0, 1.0, 1.0], 0.12);
+            fill_rrect(&mut st.buf, r, 4.5, [1.0, 1.0, 1.0], 0.22);
+            stroke_rrect(&mut st.buf, r, 4.5, 1.0, [1.0, 1.0, 1.0], 0.34);
         } else if hov {
-            fill_rrect(&mut st.buf, r, 4.5, [1.0, 1.0, 1.0], 0.055);
+            fill_rrect(&mut st.buf, r, 4.5, [1.0, 1.0, 1.0], 0.08);
         }
     }
 
-    // macOS dark toggle switches
+    // Pure monochrome frosted toggle switches
     for i in 0..4 {
         let tr = toggle_rect(i);
         let on = toggle_value(&st.cfg, i);
-        let bg = if on { ACCENT } else { [0.22, 0.23, 0.26] };
-        let alpha = if on { 0.98 } else { 0.95 };
-        fill_rrect(&mut st.buf, tr, 9.0, bg, alpha);
-        if !on {
-            stroke_rrect(&mut st.buf, tr, 9.0, 1.0, [1.0, 1.0, 1.0], 0.10);
+        if on {
+            fill_rrect(&mut st.buf, tr, 9.0, [1.0, 1.0, 1.0], 0.88);
+        } else {
+            fill_rrect(&mut st.buf, tr, 9.0, [1.0, 1.0, 1.0], 0.09);
+            stroke_rrect(&mut st.buf, tr, 9.0, 1.0, [1.0, 1.0, 1.0], 0.22);
         }
         let kx = if on { tr.x + tr.w - 9.0 } else { tr.x + 9.0 };
         let ky = tr.y + tr.h * 0.5;
-        fill_circle(&mut st.buf, kx, ky + 0.8, 7.0, [0.0, 0.0, 0.0], 0.28);
-        fill_circle(&mut st.buf, kx, ky, 6.8, [0.98, 0.98, 0.99], 1.0);
+        if on {
+            fill_circle(&mut st.buf, kx, ky, 6.4, [0.10, 0.10, 0.12], 0.96);
+        } else {
+            fill_circle(&mut st.buf, kx, ky, 6.2, [0.95, 0.95, 0.97], 0.82);
+        }
     }
 
     // Palette dots (compact macOS color picker row)
@@ -708,7 +728,7 @@ fn render(st: &mut GlassUi) {
     draw_hline(&mut st.buf, PAD as f32 + 1.0, PAD as f32 + CARD_W as f32 - 1.0, PAD as f32 + 603.0, [1.0, 1.0, 1.0], 0.06);
 
     let sb = save_btn_rect();
-    fill_rrect(&mut st.buf, sb, 7.0, ACCENT, if st.hover == Hit::Save { 1.0 } else { 0.90 });
+    fill_rrect(&mut st.buf, sb, 7.0, [1.0, 1.0, 1.0], if st.hover == Hit::Save { 0.98 } else { 0.88 });
 
     let rb = reset_btn_rect();
     fill_rrect(&mut st.buf, rb, 7.0, [1.0, 1.0, 1.0], if st.hover == Hit::Reset { 0.14 } else { 0.08 });
@@ -760,7 +780,7 @@ fn render(st: &mut GlassUi) {
     let status_copy = st.status.clone();
     draw_text(st, &status_copy, RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 613.0, w: 140.0, h: 28.0 }, f_small, TEXT_SEC, 0.85, win32::DT_LEFT);
 
-    draw_text(st, "Сохранить", sb, f_semi, [1.0, 1.0, 1.0], 0.98, win32::DT_CENTER);
+    draw_text(st, "Сохранить", sb, f_semi, TEXT_DARK, 0.96, win32::DT_CENTER);
     draw_text(st, "Сброс", rb, f_reg, TEXT_PRI, 0.88, win32::DT_CENTER);
     draw_text(st, "Файл", fb, f_reg, TEXT_PRI, 0.88, win32::DT_CENTER);
 
