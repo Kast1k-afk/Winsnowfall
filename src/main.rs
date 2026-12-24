@@ -2,6 +2,7 @@
 
 mod config;
 mod renderer;
+mod settings_ui;
 mod sim;
 mod win32;
 
@@ -17,6 +18,7 @@ use sim::{MonitorState, Simulation};
 
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static RELOAD_CFG: AtomicBool = AtomicBool::new(false);
+static OPEN_SETTINGS_REQ: AtomicBool = AtomicBool::new(false);
 static EXIT_REQ: AtomicBool = AtomicBool::new(false);
 
 struct OverlayWindow {
@@ -277,15 +279,18 @@ fn create_snowflake_icon() -> win32::HICON {
 fn show_tray_menu(hwnd: win32::HWND) {
     unsafe {
         let menu = win32::CreatePopupMenu();
+        let settings_txt = win32::wide("Настройки...");
         let pause_txt = win32::wide(if PAUSED.load(Ordering::Relaxed) {
             "Продолжить"
         } else {
             "Пауза"
         });
-        let cfg_txt = win32::wide("Открыть настройки (winsnowfall.conf)");
+        let cfg_txt = win32::wide("Открыть winsnowfall.conf");
         let rel_txt = win32::wide("Перезагрузить настройки");
         let exit_txt = win32::wide("Выход");
 
+        win32::AppendMenuW(menu, win32::MF_STRING, win32::ID_SETTINGS, settings_txt.as_ptr());
+        win32::AppendMenuW(menu, win32::MF_SEPARATOR, 0, std::ptr::null());
         win32::AppendMenuW(menu, win32::MF_STRING, win32::ID_PAUSE, pause_txt.as_ptr());
         win32::AppendMenuW(menu, win32::MF_STRING, win32::ID_CONFIG, cfg_txt.as_ptr());
         win32::AppendMenuW(menu, win32::MF_STRING, win32::ID_RELOAD, rel_txt.as_ptr());
@@ -307,6 +312,7 @@ fn show_tray_menu(hwnd: win32::HWND) {
         win32::DestroyMenu(menu);
 
         match cmd {
+            win32::ID_SETTINGS => OPEN_SETTINGS_REQ.store(true, Ordering::Relaxed),
             win32::ID_PAUSE => {
                 let p = PAUSED.load(Ordering::Relaxed);
                 PAUSED.store(!p, Ordering::Relaxed);
@@ -372,6 +378,7 @@ unsafe extern "system" fn wnd_proc(
         }
         win32::WM_COMMAND => {
             match wparam & 0xFFFF {
+                win32::ID_SETTINGS => OPEN_SETTINGS_REQ.store(true, Ordering::Relaxed),
                 win32::ID_PAUSE => {
                     let p = PAUSED.load(Ordering::Relaxed);
                     PAUSED.store(!p, Ordering::Relaxed);
@@ -583,9 +590,22 @@ fn main() {
             }
         }
 
+        if OPEN_SETTINGS_REQ.swap(false, Ordering::Relaxed) {
+            settings_ui::show_settings(hinst, &sim.cfg, &cfg_path);
+        }
+        if settings_ui::OPEN_FILE_REQ.swap(false, Ordering::Relaxed) {
+            open_config(&cfg_path);
+        }
+        if let Some(new_cfg) = settings_ui::take_live_config() {
+            sim.cfg = new_cfg;
+            sim.recompute_world_bounds();
+            sim.sync_windows(&own_handles);
+        }
+
         if RELOAD_CFG.swap(false, Ordering::Relaxed) {
             sim.cfg = Config::load(&cfg_path);
             sim.recompute_world_bounds();
+            sim.sync_windows(&own_handles);
         }
 
         let dt = (now - last_frame).clamp(0.001, 0.05) as f32;

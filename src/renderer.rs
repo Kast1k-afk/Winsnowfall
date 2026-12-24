@@ -162,6 +162,9 @@ impl Renderer {
             if p.layer != target_layer {
                 continue;
             }
+            if !cfg.snow_in_windows && p.ptype == ParticleType::Flake && sim.inside_any_window(p.x, p.y) {
+                continue;
+            }
             let sx = p.x - ox;
             let sy = p.y - oy;
 

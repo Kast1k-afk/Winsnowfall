@@ -461,19 +461,21 @@ impl Simulation {
         // Persistent bottom taskbar snow surfaces
         let mons_snapshot = self.mons.clone();
         let mut active_tb_keys = HashSet::new();
-        for m in &mons_snapshot {
-            if m.taskbar_h > 4.0 {
-                active_tb_keys.insert(m.handle);
-                let mut tb = self
-                    .taskbars
-                    .remove(&m.handle)
-                    .unwrap_or_else(|| WinState::new(m.handle, self.rng.frand(0.0, 1000.0)));
-                tb.rounding = 0.0;
-                tb.z_order = -1000;
-                tb.active = true;
-                self.apply_geometry(&mut tb, m.x, m.work_bottom, m.w, m.taskbar_h, false);
-                tb.was_active = tb.active;
-                self.taskbars.insert(m.handle, tb);
+        if self.cfg.taskbar_snow {
+            for m in &mons_snapshot {
+                if m.taskbar_h > 4.0 {
+                    active_tb_keys.insert(m.handle);
+                    let mut tb = self
+                        .taskbars
+                        .remove(&m.handle)
+                        .unwrap_or_else(|| WinState::new(m.handle, self.rng.frand(0.0, 1000.0)));
+                    tb.rounding = 0.0;
+                    tb.z_order = -1000;
+                    tb.active = true;
+                    self.apply_geometry(&mut tb, m.x, m.work_bottom, m.w, m.taskbar_h, false);
+                    tb.was_active = tb.active;
+                    self.taskbars.insert(m.handle, tb);
+                }
             }
         }
         self.taskbars.retain(|k, _| active_tb_keys.contains(k));
@@ -795,6 +797,20 @@ impl Simulation {
             self.emit_dust_puff(wx, wy + ic.len * 0.3, base_vx * 0.3, base_vy * 0.2, 2, 2.5, 0.2);
             w.icicles[i].len = 0.0;
         }
+    }
+
+    pub fn inside_any_window(&self, x: f32, y: f32) -> bool {
+        for &key in &self.ztop {
+            if key.0 {
+                continue; // ignore taskbar
+            }
+            if let Some(w) = self.wins.get(&key.1) {
+                if x >= w.x && x < w.x + w.w && y >= w.y && y < w.y + w.h {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn occluded(&self, skip: (bool, usize), x: f32, y: f32) -> bool {

@@ -30,11 +30,57 @@ pub type LPCWSTR = *const WCHAR;
 pub type LPWSTR = *mut WCHAR;
 
 pub const WS_POPUP: DWORD = 0x8000_0000;
+pub const WS_OVERLAPPED: DWORD = 0x0000_0000;
+pub const WS_CAPTION: DWORD = 0x00C0_0000;
+pub const WS_SYSMENU: DWORD = 0x0008_0000;
+pub const WS_MINIMIZEBOX: DWORD = 0x0002_0000;
+pub const WS_CHILD: DWORD = 0x4000_0000;
+pub const WS_VISIBLE: DWORD = 0x1000_0000;
+pub const WS_BORDER: DWORD = 0x0080_0000;
+pub const WS_TABSTOP: DWORD = 0x0001_0000;
 pub const WS_EX_LAYERED: DWORD = 0x0008_0000;
 pub const WS_EX_TRANSPARENT: DWORD = 0x0000_0020;
 pub const WS_EX_TOPMOST: DWORD = 0x0000_0008;
 pub const WS_EX_TOOLWINDOW: DWORD = 0x0000_0080;
 pub const WS_EX_NOACTIVATE: DWORD = 0x0800_0000;
+
+pub const BS_PUSHBUTTON: DWORD = 0x0000;
+pub const BS_AUTOCHECKBOX: DWORD = 0x0003;
+pub const BS_GROUPBOX: DWORD = 0x0007;
+pub const CBS_DROPDOWNLIST: DWORD = 0x0003;
+pub const ES_AUTOHSCROLL: DWORD = 0x0080;
+pub const TBS_HORZ: DWORD = 0x0000;
+pub const TBS_NOTICKS: DWORD = 0x0010;
+pub const SS_RIGHT: DWORD = 0x0002;
+pub const SS_LEFT: DWORD = 0x0000;
+
+pub const SW_HIDE: INT = 0;
+pub const SW_SHOW: INT = 5;
+pub const SM_CXSCREEN: INT = 0;
+pub const SM_CYSCREEN: INT = 1;
+pub const DEFAULT_CHARSET: DWORD = 1;
+pub const CLEARTYPE_QUALITY: DWORD = 5;
+pub const FW_NORMAL: INT = 400;
+pub const FW_SEMIBOLD: INT = 600;
+pub const COLOR_BTNFACE: INT = 15;
+pub const BM_GETCHECK: UINT = 0x00F0;
+pub const BM_SETCHECK: UINT = 0x00F1;
+pub const BST_CHECKED: usize = 1;
+pub const BST_UNCHECKED: usize = 0;
+pub const WM_SETFONT: UINT = 0x0030;
+pub const WM_CLOSE: UINT = 0x0010;
+pub const WM_HSCROLL: UINT = 0x0114;
+pub const TBM_GETPOS: UINT = 0x0400;
+pub const TBM_SETPOS: UINT = 0x0405;
+pub const TBM_SETRANGEMIN: UINT = 0x0407;
+pub const TBM_SETRANGEMAX: UINT = 0x0408;
+pub const CB_ADDSTRING: UINT = 0x0143;
+pub const CB_GETCURSEL: UINT = 0x0147;
+pub const CB_SETCURSEL: UINT = 0x014E;
+pub const CBN_SELCHANGE: usize = 1;
+pub const EN_CHANGE: usize = 0x0300;
+pub const IDC_ARROW: usize = 32512;
+pub const DWMWA_USE_IMMERSIVE_DARK_MODE: DWORD = 20;
 
 pub const GWL_EXSTYLE: INT = -20;
 pub const SWP_NOSIZE: UINT = 0x0001;
@@ -85,6 +131,7 @@ pub const WAIT_OBJECT_0: DWORD = 0;
 
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
 
+pub const ID_SETTINGS: usize = 1000;
 pub const ID_PAUSE: usize = 1001;
 pub const ID_CONFIG: usize = 1002;
 pub const ID_RELOAD: usize = 1003;
@@ -271,6 +318,17 @@ extern "system" {
     pub fn CreateIconIndirect(piconinfo: *const ICONINFO) -> HICON;
     pub fn DestroyIcon(hIcon: HICON) -> BOOL;
     pub fn MessageBoxW(hWnd: HWND, lpText: LPCWSTR, lpCaption: LPCWSTR, uType: UINT) -> INT;
+    pub fn SendMessageW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> LRESULT;
+    pub fn ShowWindow(hWnd: HWND, nCmdShow: INT) -> BOOL;
+    pub fn SetWindowTextW(hWnd: HWND, lpString: LPCWSTR) -> BOOL;
+    pub fn GetWindowTextW(hWnd: HWND, lpString: LPWSTR, nMaxCount: INT) -> INT;
+    pub fn GetSystemMetrics(nIndex: INT) -> INT;
+    pub fn LoadCursorW(hInstance: HINSTANCE, lpCursorName: LPCWSTR) -> HCURSOR;
+}
+
+#[link(name = "comctl32")]
+extern "system" {
+    pub fn InitCommonControls() -> BOOL;
 }
 
 #[link(name = "gdi32")]
@@ -288,6 +346,22 @@ extern "system" {
     pub fn SelectObject(hdc: HDC, h: HGDIOBJ) -> HGDIOBJ;
     pub fn DeleteObject(ho: HGDIOBJ) -> BOOL;
     pub fn CreateBitmap(nWidth: INT, nHeight: INT, nPlanes: UINT, nBitCount: UINT, lpBits: *const c_void) -> HBITMAP;
+    pub fn CreateFontW(
+        cHeight: INT,
+        cWidth: INT,
+        cEscapement: INT,
+        cOrientation: INT,
+        cWeight: INT,
+        bItalic: DWORD,
+        bUnderline: DWORD,
+        bStrikeOut: DWORD,
+        iCharSet: DWORD,
+        iOutPrecision: DWORD,
+        iClipPrecision: DWORD,
+        iQuality: DWORD,
+        iPitchAndFamily: DWORD,
+        pszFaceName: LPCWSTR,
+    ) -> HGDIOBJ;
 }
 
 #[link(name = "dwmapi")]
