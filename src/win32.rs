@@ -102,7 +102,13 @@ pub const DIB_RGB_COLORS: UINT = 0;
 pub const BI_RGB: DWORD = 0;
 
 pub const PM_REMOVE: UINT = 1;
+pub const WM_PAINT: UINT = 0x000F;
+pub const WM_ERASEBKGND: UINT = 0x0014;
 pub const WM_DESTROY: UINT = 0x0002;
+pub const SRCCOPY: DWORD = 0x00CC_0020;
+pub const DWMWA_SYSTEMBACKDROP_TYPE: DWORD = 38;
+pub const DWMWCP_ROUND: INT = 2;
+pub const DWMSBT_TRANSIENTWINDOW: INT = 3; // Acrylic blur on Win11 22H2+
 pub const WM_COMMAND: UINT = 0x0111;
 pub const WM_RBUTTONUP: UINT = 0x0205;
 pub const WM_LBUTTONDBLCLK: UINT = 0x0203;
@@ -343,6 +349,23 @@ extern "system" {
     pub fn ReleaseCapture() -> BOOL;
     pub fn DrawTextW(hdc: HDC, lpchText: LPCWSTR, cchText: INT, lprc: *mut RECT, format: UINT) -> INT;
     pub fn TrackMouseEvent(lpEventTrack: *mut TRACKMOUSEEVENT) -> BOOL;
+    pub fn BeginPaint(hWnd: HWND, lpPaint: *mut PAINTSTRUCT) -> HDC;
+    pub fn EndPaint(hWnd: HWND, lpPaint: *const PAINTSTRUCT) -> BOOL;
+    pub fn InvalidateRect(hWnd: HWND, lpRect: *const RECT, bErase: BOOL) -> BOOL;
+}
+
+pub unsafe fn set_window_composition_attribute(hwnd: HWND, data: *mut WINDOWCOMPOSITIONATTRIBDATA) -> BOOL {
+    let mod_name = wide("user32.dll");
+    let hmod = GetModuleHandleW(mod_name.as_ptr());
+    if hmod.is_null() {
+        return 0;
+    }
+    let proc = GetProcAddress(hmod, b"SetWindowCompositionAttribute\0".as_ptr());
+    if proc.is_null() {
+        return 0;
+    }
+    let f: extern "system" fn(HWND, *mut WINDOWCOMPOSITIONATTRIBDATA) -> BOOL = std::mem::transmute(proc);
+    f(hwnd, data)
 }
 
 #[repr(C)]
@@ -377,6 +400,17 @@ extern "system" {
     pub fn CreateBitmap(nWidth: INT, nHeight: INT, nPlanes: UINT, nBitCount: UINT, lpBits: *const c_void) -> HBITMAP;
     pub fn SetBkMode(hdc: HDC, mode: INT) -> INT;
     pub fn SetTextColor(hdc: HDC, color: DWORD) -> DWORD;
+    pub fn BitBlt(
+        hdc: HDC,
+        x: INT,
+        y: INT,
+        cx: INT,
+        cy: INT,
+        hdcSrc: HDC,
+        x1: INT,
+        y1: INT,
+        rop: DWORD,
+    ) -> BOOL;
     pub fn CreateFontW(
         cHeight: INT,
         cWidth: INT,
@@ -395,9 +429,44 @@ extern "system" {
     ) -> HGDIOBJ;
 }
 
+#[repr(C)]
+pub struct MARGINS {
+    pub cxLeftWidth: INT,
+    pub cxRightWidth: INT,
+    pub cyTopHeight: INT,
+    pub cyBottomHeight: INT,
+}
+
+#[repr(C)]
+pub struct PAINTSTRUCT {
+    pub hdc: HDC,
+    pub fErase: BOOL,
+    pub rcPaint: RECT,
+    pub fRestore: BOOL,
+    pub fIncUpdate: BOOL,
+    pub rgbReserved: [BYTE; 32],
+}
+
+#[repr(C)]
+pub struct ACCENT_POLICY {
+    pub accent_state: u32,
+    pub accent_flags: u32,
+    pub gradient_color: u32,
+    pub animation_id: u32,
+}
+
+#[repr(C)]
+pub struct WINDOWCOMPOSITIONATTRIBDATA {
+    pub attrib: u32,
+    pub pv_data: *mut c_void,
+    pub cb_data: usize,
+}
+
 #[link(name = "dwmapi")]
 extern "system" {
     pub fn DwmGetWindowAttribute(hwnd: HWND, dwAttribute: DWORD, pvAttribute: *mut c_void, cbAttribute: DWORD) -> HRESULT;
+    pub fn DwmSetWindowAttribute(hwnd: HWND, dwAttribute: DWORD, pvAttribute: *const c_void, cbAttribute: DWORD) -> HRESULT;
+    pub fn DwmExtendFrameIntoClientArea(hwnd: HWND, pMarInset: *const MARGINS) -> HRESULT;
 }
 
 #[link(name = "shcore")]
@@ -421,6 +490,7 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(lpModuleName: LPCWSTR) -> HINSTANCE;
+    pub fn GetProcAddress(hModule: HINSTANCE, lpProcName: *const u8) -> *mut c_void;
     pub fn CreateMutexW(lpMutexAttributes: *mut c_void, bInitialOwner: BOOL, lpName: LPCWSTR) -> HANDLE;
     pub fn CreateEventW(lpEventAttributes: *mut c_void, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR) -> HANDLE;
     pub fn OpenEventW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR) -> HANDLE;

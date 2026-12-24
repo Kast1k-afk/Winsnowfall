@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::config::Config;
 use crate::win32;
 
-const PAD: i32 = 16;
+const PAD: i32 = 0;
 const CARD_W: i32 = 420;
 const CARD_H: i32 = 656;
-const WIN_W: i32 = CARD_W + PAD * 2;
-const WIN_H: i32 = CARD_H + PAD * 2;
+const WIN_W: i32 = CARD_W;
+const WIN_H: i32 = CARD_H;
 
 const FPS_OPTIONS: [u32; 5] = [30, 60, 120, 144, 240];
 
@@ -556,58 +556,35 @@ fn render(st: &mut GlassUi) {
         st.buf.fill(0);
     }
 
-    let card = RectF { x: PAD as f32, y: PAD as f32, w: CARD_W as f32, h: CARD_H as f32 };
-    let cx = card.x + card.w * 0.5;
-    let cy = card.y + card.h * 0.5;
-    let hw = card.w * 0.5;
-    let hh = card.h * 0.5;
-    const R: f32 = 16.0;
-
-    // Smoked obsidian dark glass base — zero neon orbs, pure monochrome specular bevel
+    // Base translucent smoked acrylic tint (alpha kept low so REAL live OS blur shines through
+    // exactly like Windows 11 File Explorer Acrylic/Mica!)
     for y in 0..WIN_H {
-        let py = y as f32 + 0.5;
+        let vy = y as f32 / WIN_H as f32;
+        let r = 0.08 + 0.02 * (1.0 - vy);
+        let g = 0.09 + 0.02 * (1.0 - vy);
+        let b = 0.11 + 0.02 * (1.0 - vy);
+        let sheen = if vy < 0.18 {
+            let t = 1.0 - vy / 0.18;
+            t * t * 0.045
+        } else {
+            0.0
+        };
+        let a = 0.34 + 0.08 * vy;
         let row = (y * WIN_W) as usize;
-        let vy = ((py - card.y) / card.h).clamp(0.0, 1.0);
         for x in 0..WIN_W {
-            let px = x as f32 + 0.5;
-            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, R);
-
-            // Subtle, tight macOS-style window shadow
-            if d > -1.0 {
-                let sd = sd_rounded_rect(px, py - 4.0, cx, cy, hw, hh, R);
-                if sd >= 0.0 && sd < 16.0 {
-                    let sh = 1.0 - sd / 16.0;
-                    blend_px(&mut st.buf[row + x as usize], 0.0, 0.0, 0.0, sh * sh * 0.44);
-                }
-            }
-
-            if d < 0.8 {
-                let cov = (0.5 - d).clamp(0.0, 1.0);
-                // Smoked graphite dark glass (#17191E top -> #0F1115 bottom)
-                let base_r = 0.088 - 0.022 * vy;
-                let base_g = 0.094 - 0.022 * vy;
-                let base_b = 0.114 - 0.024 * vy;
-
-                // Subtle top specular surface sheen (authentic smoked glass)
-                let sheen = if vy < 0.22 {
-                    let t = 1.0 - vy / 0.22;
-                    t * t * 0.035
-                } else {
-                    0.0
-                };
-
-                // Very tight outer hairline bevel (top slightly brighter than sides/bottom)
-                let border = (1.0 - (d + 0.7).abs() / 0.7).clamp(0.0, 1.0);
-                let b_alpha = border * (0.09 + 0.12 * (1.0 - vy));
-
-                let alpha = (0.91 - 0.02 * vy) * cov;
-                blend_px(&mut st.buf[row + x as usize], base_r + sheen, base_g + sheen, base_b + sheen, alpha);
-                if b_alpha > 0.005 {
-                    blend_px(&mut st.buf[row + x as usize], 1.0, 1.0, 1.0, b_alpha * cov);
-                }
-            }
+            blend_px(&mut st.buf[row + x as usize], r + sheen, g + sheen, b + sheen, a);
         }
     }
+
+    // Crisp 1px inner glass edge bevel matching DWM rounded window
+    stroke_rrect(
+        &mut st.buf,
+        RectF { x: 0.5, y: 0.5, w: WIN_W as f32 - 1.0, h: WIN_H as f32 - 1.0 },
+        8.0,
+        1.0,
+        [1.0, 1.0, 1.0],
+        0.14,
+    );
 
     // macOS traffic-light window dots (close red + muted dim dots)
     let (ccx, ccy) = close_dot_center();
@@ -787,29 +764,10 @@ fn render(st: &mut GlassUi) {
     draw_text(st, "Сброс", rb, f_reg, TEXT_PRI, 0.88, win32::DT_CENTER);
     draw_text(st, "Файл", fb, f_reg, TEXT_PRI, 0.88, win32::DT_CENTER);
 
-    // Present layered window
+    // Copy premultiplied buffer into DIB and repaint over live DWM Acrylic blur
     unsafe {
         std::ptr::copy_nonoverlapping(st.buf.as_ptr(), st.bits, total);
-        let dst = win32::POINT { x: st.win_x, y: st.win_y };
-        let size = win32::SIZE { cx: WIN_W, cy: WIN_H };
-        let src = win32::POINT { x: 0, y: 0 };
-        let blend = win32::BLENDFUNCTION {
-            BlendOp: win32::AC_SRC_OVER,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: win32::AC_SRC_ALPHA,
-        };
-        win32::UpdateLayeredWindow(
-            st.hwnd,
-            std::ptr::null_mut(),
-            &dst,
-            &size,
-            st.mem_dc,
-            &src,
-            0,
-            &blend,
-            win32::ULW_ALPHA,
-        );
+        win32::InvalidateRect(st.hwnd, std::ptr::null(), 0);
     }
 }
 
@@ -826,6 +784,21 @@ unsafe extern "system" fn settings_wnd_proc(
     lparam: win32::LPARAM,
 ) -> win32::LRESULT {
     match msg {
+        win32::WM_ERASEBKGND => 1,
+        win32::WM_PAINT => {
+            let mut ps = unsafe { std::mem::zeroed::<win32::PAINTSTRUCT>() };
+            let hdc = unsafe { win32::BeginPaint(hwnd, &mut ps) };
+            UI.with(|cell| {
+                let st = cell.borrow();
+                if !st.mem_dc.is_null() {
+                    unsafe {
+                        win32::BitBlt(hdc, 0, 0, WIN_W, WIN_H, st.mem_dc, 0, 0, win32::SRCCOPY);
+                    }
+                }
+            });
+            unsafe { win32::EndPaint(hwnd, &ps) };
+            0
+        }
         win32::WM_MOUSEMOVE => {
             let (mx, my) = mouse_xy(lparam);
             UI.with(|cell| {
@@ -1041,7 +1014,7 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
             let title = win32::wide("Winsnowfall");
             let hwnd = unsafe {
                 win32::CreateWindowExW(
-                    win32::WS_EX_LAYERED | win32::WS_EX_TOPMOST | win32::WS_EX_TOOLWINDOW,
+                    win32::WS_EX_TOPMOST | win32::WS_EX_TOOLWINDOW,
                     cls.as_ptr(),
                     title.as_ptr(),
                     win32::WS_POPUP,
@@ -1056,6 +1029,56 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
                 )
             };
             st.hwnd = hwnd;
+
+            // Enable REAL live Windows 11/10 Acrylic blur behind the window!
+            unsafe {
+                let margins = win32::MARGINS {
+                    cxLeftWidth: -1,
+                    cxRightWidth: -1,
+                    cyTopHeight: -1,
+                    cyBottomHeight: -1,
+                };
+                win32::DwmExtendFrameIntoClientArea(hwnd, &margins);
+
+                let dark: i32 = 1;
+                win32::DwmSetWindowAttribute(
+                    hwnd,
+                    win32::DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    &dark as *const _ as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+
+                let round: i32 = win32::DWMWCP_ROUND;
+                win32::DwmSetWindowAttribute(
+                    hwnd,
+                    win32::DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &round as *const _ as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+
+                let backdrop: i32 = win32::DWMSBT_TRANSIENTWINDOW;
+                let hr = win32::DwmSetWindowAttribute(
+                    hwnd,
+                    win32::DWMWA_SYSTEMBACKDROP_TYPE,
+                    &backdrop as *const _ as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                if hr != 0 {
+                    // Windows 10 fallback: SetWindowCompositionAttribute Acrylic blur
+                    let mut policy = win32::ACCENT_POLICY {
+                        accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+                        accent_flags: 2,
+                        gradient_color: 0x66_1C2026,
+                        animation_id: 0,
+                    };
+                    let mut data = win32::WINDOWCOMPOSITIONATTRIBDATA {
+                        attrib: 19, // WCA_ACCENT_POLICY
+                        pv_data: &mut policy as *mut _ as *mut c_void,
+                        cb_data: std::mem::size_of::<win32::ACCENT_POLICY>(),
+                    };
+                    win32::set_window_composition_attribute(hwnd, &mut data);
+                }
+            }
 
             let (dc, dib, old, bits) = create_dib(WIN_W, WIN_H);
             st.mem_dc = dc; st.dib = dib; st.old_obj = old; st.bits = bits;
