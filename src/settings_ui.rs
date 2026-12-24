@@ -809,7 +809,7 @@ fn render(st: &mut GlassUi) {
     let f_small = st.font_small;
 
     draw_text(st, "Winsnowfall", RectF { x: PAD as f32 + 52.0, y: PAD as f32 + 12.0, w: 220.0, h: 24.0 }, f_title, [0.98, 0.99, 1.0], 0.96, win32::DT_LEFT);
-    draw_text(st, "Liquid Glass · v0.3.1", RectF { x: PAD as f32 + 52.0, y: PAD as f32 + 34.0, w: 220.0, h: 16.0 }, f_sub, [0.74, 0.84, 0.95], 0.72, win32::DT_LEFT);
+    draw_text(st, "Liquid Glass · v0.3.2", RectF { x: PAD as f32 + 52.0, y: PAD as f32 + 34.0, w: 220.0, h: 16.0 }, f_sub, [0.74, 0.84, 0.95], 0.72, win32::DT_LEFT);
 
     for (i, name) in preset_names.iter().enumerate() {
         let r = preset_rect(i);
