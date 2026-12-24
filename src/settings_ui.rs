@@ -6,11 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::config::Config;
 use crate::win32;
 
-const PAD: i32 = 0;
-const CARD_W: i32 = 420;
-const CARD_H: i32 = 656;
-const WIN_W: i32 = CARD_W;
-const WIN_H: i32 = CARD_H;
+const WIN_W: i32 = 720;
+const WIN_H: i32 = 500;
 
 const FPS_OPTIONS: [u32; 5] = [30, 60, 120, 144, 240];
 
@@ -23,21 +20,22 @@ struct PalettePreset {
 
 const PALETTES: [PalettePreset; 5] = [
     PalettePreset { name: "Пастель", top: [1.0, 0.914, 0.953], mid: [1.0, 1.0, 1.0], shadow: [0.863, 0.933, 1.0] },
-    PalettePreset { name: "Арктика", top: [0.82, 0.94, 1.0], mid: [0.95, 0.99, 1.0], shadow: [0.64, 0.82, 1.0] },
-    PalettePreset { name: "Закат", top: [1.0, 0.84, 0.72], mid: [1.0, 0.96, 0.94], shadow: [0.84, 0.78, 0.95] },
-    PalettePreset { name: "Неон", top: [0.78, 0.96, 1.0], mid: [0.96, 0.95, 1.0], shadow: [0.78, 0.68, 1.0] },
-    PalettePreset { name: "Белый", top: [1.0, 1.0, 1.0], mid: [1.0, 1.0, 1.0], shadow: [0.89, 0.92, 0.96] },
+    PalettePreset { name: "Арктика", top: [0.76, 0.94, 1.0], mid: [0.95, 0.99, 1.0], shadow: [0.46, 0.78, 1.0] },
+    PalettePreset { name: "Закат", top: [1.0, 0.80, 0.68], mid: [1.0, 0.95, 0.93], shadow: [0.82, 0.70, 0.96] },
+    PalettePreset { name: "Неон", top: [0.68, 0.96, 1.0], mid: [0.96, 0.94, 1.0], shadow: [0.72, 0.56, 1.0] },
+    PalettePreset { name: "Белый", top: [1.0, 1.0, 1.0], mid: [1.0, 1.0, 1.0], shadow: [0.86, 0.90, 0.96] },
 ];
 
 pub static LIVE_DIRTY: AtomicBool = AtomicBool::new(false);
 pub static OPEN_FILE_REQ: AtomicBool = AtomicBool::new(false);
 
-// Pure monochrome frosted glass — zero colored UI accents
-const ACCENT: [f32; 3] = [0.95, 0.95, 0.97];
-const TEXT_PRI: [f32; 3] = [0.96, 0.96, 0.97];
-const TEXT_SEC: [f32; 3] = [0.62, 0.62, 0.65];
-const TEXT_VAL: [f32; 3] = [0.80, 0.80, 0.83];
-const TEXT_DARK: [f32; 3] = [0.07, 0.07, 0.09];
+const TEXT_PRI: [f32; 3] = [0.97, 0.98, 1.0];
+const TEXT_SEC: [f32; 3] = [0.70, 0.76, 0.88];
+const TEXT_VAL: [f32; 3] = [0.80, 0.93, 1.0];
+
+const CYAN: [f32; 3] = [0.16, 0.84, 0.96];
+const INDIGO: [f32; 3] = [0.39, 0.40, 0.96];
+const VIOLET: [f32; 3] = [0.68, 0.36, 0.98];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hit {
@@ -74,21 +72,15 @@ struct SliderDef {
     max: f32,
 }
 
-// Grouped inside macOS inset cards:
-// Card "ЧАСТИЦЫ": y = 114..268 (3 sliders + FPS row)
-// Card "ПОВЕДЕНИЕ": y = 296..428 (4 toggle rows)
-// Card "ФИЗИКА": y = 456..556 (3 compact sliders -> we place 5 nicely at 30px height? Let's keep all 8 clean!)
 const SLIDERS: [SliderDef; 8] = [
-    // Group: ЧАСТИЦЫ
-    SliderDef { label: "Плотность", y: 120.0, min: 0.0, max: 1000.0 },
-    SliderDef { label: "Лимит частиц", y: 152.0, min: 200.0, max: 20000.0 },
-    SliderDef { label: "Размер", y: 184.0, min: 0.3, max: 2.5 },
-    // Group: ФИЗИКА И СНЕГ
-    SliderDef { label: "Сугробы", y: 400.0, min: 4.0, max: 80.0 },
-    SliderDef { label: "Ветер", y: 430.0, min: -150.0, max: 150.0 },
-    SliderDef { label: "Порывы", y: 460.0, min: 0.0, max: 150.0 },
-    SliderDef { label: "Позёмка", y: 490.0, min: 0.0, max: 2.5 },
-    SliderDef { label: "Оттенок", y: 520.0, min: -1.0, max: 1.0 },
+    SliderDef { label: "Плотность", y: 108.0, min: 0.0, max: 1000.0 },
+    SliderDef { label: "Макс. частиц", y: 142.0, min: 200.0, max: 20000.0 },
+    SliderDef { label: "Размер частиц", y: 176.0, min: 0.3, max: 2.5 },
+    SliderDef { label: "Высота сугробов", y: 210.0, min: 4.0, max: 80.0 },
+    SliderDef { label: "Ветер", y: 244.0, min: -150.0, max: 150.0 },
+    SliderDef { label: "Порывы", y: 278.0, min: 0.0, max: 150.0 },
+    SliderDef { label: "Позёмка", y: 312.0, min: 0.0, max: 2.5 },
+    SliderDef { label: "Оттенок света", y: 346.0, min: -1.0, max: 1.0 },
 ];
 
 const TOGGLE_LABELS: [&str; 4] = [
@@ -97,6 +89,14 @@ const TOGGLE_LABELS: [&str; 4] = [
     "Сосульки на окнах",
     "Реакция на курсор",
 ];
+
+// Dashboard grid layout
+const CARD_PRESETS: RectF = RectF { x: 24.0, y: 74.0, w: 294.0, h: 76.0 };
+const CARD_BEHAVIOR: RectF = RectF { x: 24.0, y: 164.0, w: 294.0, h: 172.0 };
+const CARD_PALETTE: RectF = RectF { x: 24.0, y: 350.0, w: 294.0, h: 80.0 };
+const CARD_PHYSICS: RectF = RectF { x: 334.0, y: 74.0, w: 362.0, h: 306.0 };
+const CARD_FPS: RectF = RectF { x: 334.0, y: 394.0, w: 362.0, h: 36.0 };
+const ALL_CARDS: [RectF; 5] = [CARD_PRESETS, CARD_BEHAVIOR, CARD_PALETTE, CARD_PHYSICS, CARD_FPS];
 
 struct GlassUi {
     hwnd: win32::HWND,
@@ -114,7 +114,10 @@ struct GlassUi {
     font_semi: win32::HGDIOBJ,
     font_small: win32::HGDIOBJ,
 
+    bg_sharp: Vec<[f32; 3]>,
+    bg_blur: Vec<[f32; 3]>,
     buf: Vec<u32>,
+
     cfg: Config,
     cfg_path: PathBuf,
     visible: bool,
@@ -147,6 +150,8 @@ impl Default for GlassUi {
             font_reg: std::ptr::null_mut(),
             font_semi: std::ptr::null_mut(),
             font_small: std::ptr::null_mut(),
+            bg_sharp: Vec::new(),
+            bg_blur: Vec::new(),
             buf: Vec::new(),
             cfg: Config::default(),
             cfg_path: PathBuf::new(),
@@ -168,7 +173,17 @@ thread_local! {
     static UI: RefCell<GlassUi> = RefCell::new(GlassUi::default());
 }
 
-// ============================================================ SDF primitives
+// ============================================================ Color & SDF helpers
+
+#[inline]
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+#[inline]
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
+}
 
 #[inline]
 fn sd_rounded_rect(px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32) -> f32 {
@@ -189,25 +204,231 @@ fn blend_px(dst: &mut u32, r: f32, g: f32, b: f32, a: f32) {
     let sr = r.clamp(0.0, 1.0) * a * 255.0;
     let sg = g.clamp(0.0, 1.0) * a * 255.0;
     let sb = b.clamp(0.0, 1.0) * a * 255.0;
-    let sa = a * 255.0;
-
     let ex = *dst;
-    if ex == 0 {
-        *dst = (((sa + 0.5) as u32) << 24)
-            | (((sr + 0.5) as u32) << 16)
-            | (((sg + 0.5) as u32) << 8)
-            | ((sb + 0.5) as u32);
-        return;
-    }
     let db = (ex & 0xFF) as f32;
     let dg = ((ex >> 8) & 0xFF) as f32;
     let dr = ((ex >> 16) & 0xFF) as f32;
-    let da = ((ex >> 24) & 0xFF) as f32;
-    let oa = (sa + da * inv + 0.5).clamp(0.0, 255.0) as u32;
     let or_ = (sr + dr * inv + 0.5).clamp(0.0, 255.0) as u32;
     let og = (sg + dg * inv + 0.5).clamp(0.0, 255.0) as u32;
     let ob = (sb + db * inv + 0.5).clamp(0.0, 255.0) as u32;
-    *dst = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+    *dst = 0xFF00_0000 | (or_ << 16) | (og << 8) | ob;
+}
+
+#[inline]
+fn pack_rgb(c: [f32; 3]) -> u32 {
+    let r = (c[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    let g = (c[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    let b = (c[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    0xFF00_0000 | (r << 16) | (g << 8) | b
+}
+
+// ============================================================ Mesh gradient + 3D glass spheres + blur
+
+fn build_backgrounds() -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    let w = WIN_W as usize;
+    let h = WIN_H as usize;
+    let mut sharp = vec![[0.0f32; 3]; w * h];
+
+    // Smooth abstract 3D glass spheres behind the floating dashboard cards
+    let spheres: [(f32, f32, f32, [f32; 3], [f32; 3]); 4] = [
+        (105.0, 120.0, 118.0, [0.12, 0.85, 1.0], [0.40, 0.36, 0.98]),  // top-left cyan/indigo sphere
+        (610.0, 110.0, 134.0, [0.76, 0.36, 1.0], [0.22, 0.72, 1.0]),   // top-right violet/cyan sphere
+        (585.0, 415.0, 108.0, [0.10, 0.90, 0.96], [0.36, 0.34, 0.95]), // bottom-right cyan sphere
+        (250.0, 435.0, 96.0, [0.82, 0.38, 0.98], [0.38, 0.42, 0.98]),  // bottom-left warm violet sphere
+    ];
+
+    for y in 0..h {
+        let vy = y as f32 / h as f32;
+        for x in 0..w {
+            let ux = x as f32 / w as f32;
+
+            // Deep electric indigo / cyan / warm violet mesh gradient
+            let mut r = 0.045;
+            let mut g = 0.055;
+            let mut b = 0.125;
+
+            let m1 = (1.0 - (((ux - 0.12) * 1.45).powi(2) + ((vy - 0.16) * 1.35).powi(2)).sqrt()).max(0.0);
+            let m1 = m1 * m1;
+            r += m1 * 0.06;
+            g += m1 * 0.42;
+            b += m1 * 0.62;
+
+            let m2 = (1.0 - (((ux - 0.52) * 1.30).powi(2) + ((vy - 0.48) * 1.35).powi(2)).sqrt()).max(0.0);
+            let m2 = m2 * m2;
+            r += m2 * 0.24;
+            g += m2 * 0.16;
+            b += m2 * 0.58;
+
+            let m3 = (1.0 - (((ux - 0.88) * 1.40).powi(2) + ((vy - 0.18) * 1.35).powi(2)).sqrt()).max(0.0);
+            let m3 = m3 * m3;
+            r += m3 * 0.52;
+            g += m3 * 0.16;
+            b += m3 * 0.62;
+
+            let m4 = (1.0 - (((ux - 0.82) * 1.50).powi(2) + ((vy - 0.86) * 1.40).powi(2)).sqrt()).max(0.0);
+            let m4 = m4 * m4;
+            r += m4 * 0.08;
+            g += m4 * 0.50;
+            b += m4 * 0.68;
+
+            let m5 = (1.0 - (((ux - 0.24) * 1.55).powi(2) + ((vy - 0.88) * 1.40).powi(2)).sqrt()).max(0.0);
+            let m5 = m5 * m5;
+            r += m5 * 0.42;
+            g += m5 * 0.16;
+            b += m5 * 0.52;
+
+            // Smooth abstract 3D glass spheres
+            for &(sx, sy, sr, c_rim, c_core) in &spheres {
+                let dx = (x as f32 - sx) / sr;
+                let dy = (y as f32 - sy) / sr;
+                let d2 = dx * dx + dy * dy;
+                if d2 < 1.0 {
+                    let nz = (1.0 - d2).sqrt();
+                    let fresnel = (1.0 - nz).powf(2.4);
+                    // Directional light from top-left
+                    let lx = -0.52f32;
+                    let ly = -0.58f32;
+                    let lz = 0.63f32;
+                    let ndl = (dx * lx + dy * ly + nz * lz).max(0.0);
+                    let spec = ndl.powf(18.0) * 0.72;
+                    let soft_body = 0.22 + 0.34 * nz;
+                    let alpha = (1.0 - (d2.sqrt() - 0.96).max(0.0) / 0.04).clamp(0.0, 1.0) * 0.68;
+
+                    let s_r = c_core[0] * soft_body + c_rim[0] * fresnel * 0.9 + spec;
+                    let s_g = c_core[1] * soft_body + c_rim[1] * fresnel * 0.9 + spec;
+                    let s_b = c_core[2] * soft_body + c_rim[2] * fresnel * 0.9 + spec;
+
+                    r = lerp(r, s_r, alpha);
+                    g = lerp(g, s_g, alpha);
+                    b = lerp(b, s_b, alpha);
+                }
+            }
+
+            sharp[y * w + x] = [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)];
+        }
+    }
+
+    // Fast separable 2-pass box blur (radius 18) for true frosted glass backdrop
+    let radius: usize = 18;
+    let mut tmp = vec![[0.0f32; 3]; w * h];
+    let mut blur = vec![[0.0f32; 3]; w * h];
+
+    // Horizontal pass
+    for y in 0..h {
+        let row = y * w;
+        let mut sr = 0.0f32;
+        let mut sg = 0.0f32;
+        let mut sb = 0.0f32;
+        let win = (radius * 2 + 1) as f32;
+        for i in 0..=radius {
+            let px = sharp[row + i.min(w - 1)];
+            sr += px[0];
+            sg += px[1];
+            sb += px[2];
+        }
+        for _ in 0..radius {
+            let px = sharp[row];
+            sr += px[0];
+            sg += px[1];
+            sb += px[2];
+        }
+        for x in 0..w {
+            tmp[row + x] = [sr / win, sg / win, sb / win];
+            let add_x = (x + radius + 1).min(w - 1);
+            let sub_x = x.saturating_sub(radius);
+            let pa = sharp[row + add_x];
+            let ps = sharp[row + sub_x];
+            sr += pa[0] - ps[0];
+            sg += pa[1] - ps[1];
+            sb += pa[2] - ps[2];
+        }
+    }
+
+    // Vertical pass
+    for x in 0..w {
+        let mut sr = 0.0f32;
+        let mut sg = 0.0f32;
+        let mut sb = 0.0f32;
+        let win = (radius * 2 + 1) as f32;
+        for i in 0..=radius {
+            let px = tmp[i.min(h - 1) * w + x];
+            sr += px[0];
+            sg += px[1];
+            sb += px[2];
+        }
+        for _ in 0..radius {
+            let px = tmp[x];
+            sr += px[0];
+            sg += px[1];
+            sb += px[2];
+        }
+        for y in 0..h {
+            blur[y * w + x] = [sr / win, sg / win, sb / win];
+            let add_y = (y + radius + 1).min(h - 1);
+            let sub_y = y.saturating_sub(radius);
+            let pa = tmp[add_y * w + x];
+            let ps = tmp[sub_y * w + x];
+            sr += pa[0] - ps[0];
+            sg += pa[1] - ps[1];
+            sb += pa[2] - ps[2];
+        }
+    }
+
+    (sharp, blur)
+}
+
+fn draw_frosted_card(buf: &mut [u32], bg_blur: &[[f32; 3]], rect: RectF, radius: f32) {
+    let cx = rect.x + rect.w * 0.5;
+    let cy = rect.y + rect.h * 0.5;
+    let hw = rect.w * 0.5;
+    let hh = rect.h * 0.5;
+
+    let x0 = (rect.x - 18.0).floor().max(0.0) as i32;
+    let x1 = (rect.x + rect.w + 18.0).ceil().min(WIN_W as f32 - 1.0) as i32;
+    let y0 = (rect.y - 16.0).floor().max(0.0) as i32;
+    let y1 = (rect.y + rect.h + 22.0).ceil().min(WIN_H as f32 - 1.0) as i32;
+
+    for y in y0..=y1 {
+        let py = y as f32 + 0.5;
+        let vy = ((py - rect.y) / rect.h).clamp(0.0, 1.0);
+        let row = (y * WIN_W) as usize;
+        for x in x0..=x1 {
+            let px = x as f32 + 0.5;
+            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, radius);
+
+            // Soft diffused drop shadow behind floating card
+            if d > -0.5 {
+                let sd = sd_rounded_rect(px, py - 6.0, cx, cy, hw, hh, radius);
+                if sd >= 0.0 && sd < 18.0 {
+                    let sh = 1.0 - sd / 18.0;
+                    blend_px(&mut buf[row + x as usize], 0.02, 0.02, 0.08, sh * sh * 0.44);
+                }
+            }
+
+            if d < 0.8 {
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                // Sample blurred mesh gradient + glass spheres directly beneath the card
+                let bpx = bg_blur[row + x as usize];
+                // Frost tint + delicate inner brightness
+                let edge_in = (-d).max(0.0);
+                let inner_glow = (-edge_in * 0.14).exp() * 0.09;
+                let top_spec = if vy < 0.25 { (1.0 - vy / 0.25).powi(2) * 0.08 } else { 0.0 };
+
+                let r = lerp(bpx[0] * 0.72 + 0.06, 0.94, 0.08 + inner_glow + top_spec);
+                let g = lerp(bpx[1] * 0.72 + 0.07, 0.96, 0.08 + inner_glow + top_spec);
+                let b = lerp(bpx[2] * 0.76 + 0.10, 1.00, 0.08 + inner_glow + top_spec);
+
+                blend_px(&mut buf[row + x as usize], r, g, b, 0.90 * cov);
+
+                // Crisp 1px semi-transparent white border + brighter top specular edge
+                let border = (1.0 - (d + 0.65).abs() / 0.65).clamp(0.0, 1.0);
+                if border > 0.01 {
+                    let spec_edge = 0.20 + 0.26 * (1.0 - vy);
+                    blend_px(&mut buf[row + x as usize], 1.0, 1.0, 1.0, border * spec_edge * cov);
+                }
+            }
+        }
+    }
 }
 
 fn fill_rrect(buf: &mut [u32], rect: RectF, radius: f32, col: [f32; 3], alpha: f32) {
@@ -225,6 +446,29 @@ fn fill_rrect(buf: &mut [u32], rect: RectF, radius: f32, col: [f32; 3], alpha: f
             let d = sd_rounded_rect(x as f32 + 0.5, y as f32 + 0.5, cx, cy, hw, hh, radius);
             if d < 0.8 {
                 let cov = (0.5 - d).clamp(0.0, 1.0);
+                blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * cov);
+            }
+        }
+    }
+}
+
+fn fill_rrect_grad(buf: &mut [u32], rect: RectF, radius: f32, c0: [f32; 3], c1: [f32; 3], alpha: f32) {
+    let cx = rect.x + rect.w * 0.5;
+    let cy = rect.y + rect.h * 0.5;
+    let hw = rect.w * 0.5;
+    let hh = rect.h * 0.5;
+    let x0 = (rect.x - 1.5).floor().max(0.0) as i32;
+    let x1 = (rect.x + rect.w + 1.5).ceil().min(WIN_W as f32 - 1.0) as i32;
+    let y0 = (rect.y - 1.5).floor().max(0.0) as i32;
+    let y1 = (rect.y + rect.h + 1.5).ceil().min(WIN_H as f32 - 1.0) as i32;
+    for y in y0..=y1 {
+        let row = (y * WIN_W) as usize;
+        for x in x0..=x1 {
+            let d = sd_rounded_rect(x as f32 + 0.5, y as f32 + 0.5, cx, cy, hw, hh, radius);
+            if d < 0.8 {
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                let t = ((x as f32 - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0);
+                let col = lerp3(c0, c1, t);
                 blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * cov);
             }
         }
@@ -272,19 +516,6 @@ fn fill_circle(buf: &mut [u32], cx: f32, cy: f32, r: f32, col: [f32; 3], alpha: 
     }
 }
 
-fn draw_hline(buf: &mut [u32], x0: f32, x1: f32, y: f32, col: [f32; 3], alpha: f32) {
-    let yi = y.round() as i32;
-    if yi < 0 || yi >= WIN_H {
-        return;
-    }
-    let row = (yi * WIN_W) as usize;
-    let sx = x0.round().max(0.0) as i32;
-    let ex = x1.round().min(WIN_W as f32 - 1.0) as i32;
-    for x in sx..=ex {
-        blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha);
-    }
-}
-
 fn draw_line_aa(buf: &mut [u32], x0: f32, y0: f32, x1: f32, y1: f32, width: f32, col: [f32; 3], alpha: f32) {
     let min_x = (x0.min(x1) - width - 1.0).floor().max(0.0) as i32;
     let max_x = (x0.max(x1) + width + 1.0).ceil().min(WIN_W as f32 - 1.0) as i32;
@@ -311,64 +542,64 @@ fn draw_line_aa(buf: &mut [u32], x0: f32, y0: f32, x1: f32, y1: f32, width: f32,
     }
 }
 
-// ============================================================ macOS layout geometry
+// ============================================================ Layout geometry
 
-fn close_dot_center() -> (f32, f32) {
-    (PAD as f32 + 24.0, PAD as f32 + 22.0)
-}
-
-fn preset_bar_rect() -> RectF {
-    RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 54.0, w: CARD_W as f32 - 36.0, h: 30.0 }
+fn close_btn_center() -> (f32, f32) {
+    (WIN_W as f32 - 34.0, 34.0)
 }
 
 fn preset_rect(idx: usize) -> RectF {
-    let bar = preset_bar_rect();
-    let sw = (bar.w - 4.0) / 3.0;
-    RectF { x: bar.x + 2.0 + idx as f32 * sw, y: bar.y + 2.0, w: sw, h: bar.h - 4.0 }
-}
-
-fn slider_track_rect(idx: usize) -> RectF {
-    RectF { x: PAD as f32 + 148.0, y: PAD as f32 + SLIDERS[idx].y + 13.5, w: 184.0, h: 3.0 }
-}
-
-fn slider_hit_rect(idx: usize) -> RectF {
-    RectF { x: PAD as f32 + 140.0, y: PAD as f32 + SLIDERS[idx].y + 1.0, w: 200.0, h: 28.0 }
-}
-
-fn fps_bar_rect() -> RectF {
-    RectF { x: PAD as f32 + 148.0, y: PAD as f32 + 219.0, w: 240.0, h: 24.0 }
-}
-
-fn fps_rect(idx: usize) -> RectF {
-    let bar = fps_bar_rect();
-    let sw = (bar.w - 4.0) / 5.0;
-    RectF { x: bar.x + 2.0 + idx as f32 * sw, y: bar.y + 2.0, w: sw, h: bar.h - 4.0 }
+    let bx = CARD_PRESETS.x + 14.0;
+    let bw = CARD_PRESETS.w - 28.0;
+    let gap = 6.0;
+    let sw = (bw - gap * 2.0) / 3.0;
+    RectF { x: bx + idx as f32 * (sw + gap), y: CARD_PRESETS.y + 34.0, w: sw, h: 28.0 }
 }
 
 fn toggle_row_y(idx: usize) -> f32 {
-    PAD as f32 + 278.0 + idx as f32 * 25.5
+    CARD_BEHAVIOR.y + 32.0 + idx as f32 * 33.0
 }
 
 fn toggle_rect(idx: usize) -> RectF {
-    RectF { x: PAD as f32 + CARD_W as f32 - 66.0, y: toggle_row_y(idx) + 4.0, w: 34.0, h: 18.0 }
+    RectF { x: CARD_BEHAVIOR.x + CARD_BEHAVIOR.w - 54.0, y: toggle_row_y(idx) + 5.0, w: 38.0, h: 20.0 }
 }
 
 fn toggle_hit_rect(idx: usize) -> RectF {
-    RectF { x: PAD as f32 + 18.0, y: toggle_row_y(idx), w: CARD_W as f32 - 36.0, h: 25.5 }
+    RectF { x: CARD_BEHAVIOR.x + 10.0, y: toggle_row_y(idx), w: CARD_BEHAVIOR.w - 20.0, h: 31.0 }
 }
 
-fn palette_dot_center(idx: usize) -> (f32, f32) {
-    (PAD as f32 + 274.0 + idx as f32 * 27.0, PAD as f32 + 577.0)
+fn palette_rect(idx: usize) -> RectF {
+    let bx = CARD_PALETTE.x + 16.0;
+    let bw = CARD_PALETTE.w - 32.0;
+    let gap = 10.0;
+    let w = (bw - gap * 4.0) / 5.0;
+    RectF { x: bx + idx as f32 * (w + gap), y: CARD_PALETTE.y + 38.0, w, h: 26.0 }
+}
+
+fn slider_track_rect(idx: usize) -> RectF {
+    RectF { x: CARD_PHYSICS.x + 124.0, y: SLIDERS[idx].y + 8.5, w: 162.0, h: 5.0 }
+}
+
+fn slider_hit_rect(idx: usize) -> RectF {
+    RectF { x: CARD_PHYSICS.x + 116.0, y: SLIDERS[idx].y - 3.0, w: 178.0, h: 28.0 }
+}
+
+fn fps_rect(idx: usize) -> RectF {
+    let bx = CARD_FPS.x + 92.0;
+    let bw = CARD_FPS.w - 102.0;
+    let gap = 6.0;
+    let w = (bw - gap * 4.0) / 5.0;
+    RectF { x: bx + idx as f32 * (w + gap), y: CARD_FPS.y + 6.0, w, h: 24.0 }
 }
 
 fn save_btn_rect() -> RectF {
-    RectF { x: PAD as f32 + CARD_W as f32 - 114.0, y: PAD as f32 + 613.0, w: 96.0, h: 28.0 }
+    RectF { x: WIN_W as f32 - 154.0, y: 446.0, w: 130.0, h: 34.0 }
 }
 fn reset_btn_rect() -> RectF {
-    RectF { x: PAD as f32 + CARD_W as f32 - 188.0, y: PAD as f32 + 613.0, w: 66.0, h: 28.0 }
+    RectF { x: WIN_W as f32 - 252.0, y: 446.0, w: 88.0, h: 34.0 }
 }
 fn file_btn_rect() -> RectF {
-    RectF { x: PAD as f32 + CARD_W as f32 - 258.0, y: PAD as f32 + 613.0, w: 62.0, h: 28.0 }
+    RectF { x: WIN_W as f32 - 348.0, y: 446.0, w: 86.0, h: 34.0 }
 }
 
 fn slider_value(cfg: &Config, idx: usize) -> f32 {
@@ -439,10 +670,10 @@ fn is_active_palette(cfg: &Config, idx: usize) -> bool {
 }
 
 fn hit_test(mx: f32, my: f32) -> Hit {
-    let (ccx, ccy) = close_dot_center();
+    let (ccx, ccy) = close_btn_center();
     let cdx = mx - ccx;
     let cdy = my - ccy;
-    if cdx * cdx + cdy * cdy <= 10.0 * 10.0 {
+    if cdx * cdx + cdy * cdy <= 14.0 * 14.0 {
         return Hit::Close;
     }
     for i in 0..3 {
@@ -466,10 +697,7 @@ fn hit_test(mx: f32, my: f32) -> Hit {
         }
     }
     for i in 0..PALETTES.len() {
-        let (px, py) = palette_dot_center(i);
-        let dx = mx - px;
-        let dy = my - py;
-        if dx * dx + dy * dy <= 12.0 * 12.0 {
+        if palette_rect(i).contains(mx, my) {
             return Hit::Palette(i);
         }
     }
@@ -544,7 +772,7 @@ fn draw_text(
     }
 }
 
-// ============================================================ macOS Dark Liquid Glass render
+// ============================================================ Render full dashboard
 
 fn render(st: &mut GlassUi) {
     if st.bits.is_null() {
@@ -553,35 +781,14 @@ fn render(st: &mut GlassUi) {
     let total = (WIN_W * WIN_H) as usize;
     if st.buf.len() != total {
         st.buf = vec![0; total];
-    } else {
-        st.buf.fill(0);
     }
 
-    // Base translucent smoked monochrome glass + fine matte frosted noise grain
-    // (real live OS Acrylic blur shines right through from behind the window)
-    for y in 0..WIN_H {
-        let vy = y as f32 / WIN_H as f32;
-        let base = 0.09 + 0.025 * (1.0 - vy);
-        let sheen = if vy < 0.22 {
-            let t = 1.0 - vy / 0.22;
-            t * t * 0.05
-        } else {
-            0.0
-        };
-        let a = 0.34 + 0.09 * vy;
-        let row = (y * WIN_W) as usize;
-        let hy = (y as u32).wrapping_mul(668265263);
-        for x in 0..WIN_W {
-            // Fast deterministic monochrome frosted glass grain
-            let mut h = (x as u32).wrapping_mul(374761393).wrapping_add(hy);
-            h = (h ^ (h >> 13)).wrapping_mul(1274126177);
-            let grain = (((h ^ (h >> 16)) & 0xFF) as f32 * (1.0 / 255.0) - 0.5) * 0.045;
-            let lum = (base + sheen + grain).clamp(0.0, 1.0);
-            blend_px(&mut st.buf[row + x as usize], lum, lum, lum + 0.008, a);
-        }
+    // Fill vibrant electric indigo / cyan / warm violet mesh gradient + 3D glass spheres
+    for i in 0..total {
+        st.buf[i] = pack_rgb(st.bg_sharp[i]);
     }
 
-    // Crisp 1px bright frosted hairline border around the entire glass panel
+    // Outer subtle white specular window rim
     stroke_rrect(
         &mut st.buf,
         RectF { x: 0.5, y: 0.5, w: WIN_W as f32 - 1.0, h: WIN_H as f32 - 1.0 },
@@ -591,70 +798,85 @@ fn render(st: &mut GlassUi) {
         0.22,
     );
 
-    // Minimal monochrome close control (top-left)
-    let (ccx, ccy) = close_dot_center();
+    // Header geometric snowflake emblem
+    fill_circle(&mut st.buf, 39.0, 36.0, 15.0, [1.0, 1.0, 1.0], 0.14);
+    stroke_rrect(&mut st.buf, RectF { x: 24.0, y: 21.0, w: 30.0, h: 30.0 }, 15.0, 1.0, [1.0, 1.0, 1.0], 0.32);
+    for i in 0..3 {
+        let a = i as f32 * std::f32::consts::PI / 3.0;
+        let dx = a.cos() * 7.8;
+        let dy = a.sin() * 7.8;
+        draw_line_aa(&mut st.buf, 39.0 - dx, 36.0 - dy, 39.0 + dx, 36.0 + dy, 1.7, [1.0, 1.0, 1.0], 0.96);
+    }
+
+    // Version pill badge
+    let badge = RectF { x: 162.0, y: 26.0, w: 48.0, h: 20.0 };
+    fill_rrect(&mut st.buf, badge, 10.0, [1.0, 1.0, 1.0], 0.12);
+    stroke_rrect(&mut st.buf, badge, 10.0, 1.0, [1.0, 1.0, 1.0], 0.28);
+
+    // Close button (top-right)
+    let (ccx, ccy) = close_btn_center();
     let close_hov = st.hover == Hit::Close;
-    fill_circle(
-        &mut st.buf,
-        ccx,
-        ccy,
-        7.5,
-        [1.0, 1.0, 1.0],
-        if close_hov { 0.28 } else { 0.11 },
-    );
-    stroke_rrect(
-        &mut st.buf,
-        RectF { x: ccx - 7.5, y: ccy - 7.5, w: 15.0, h: 15.0 },
-        7.5,
-        1.0,
-        [1.0, 1.0, 1.0],
-        if close_hov { 0.45 } else { 0.18 },
-    );
-    draw_line_aa(&mut st.buf, ccx - 2.6, ccy - 2.6, ccx + 2.6, ccy + 2.6, 1.2, [1.0, 1.0, 1.0], if close_hov { 0.95 } else { 0.65 });
-    draw_line_aa(&mut st.buf, ccx + 2.6, ccy - 2.6, ccx - 2.6, ccy + 2.6, 1.2, [1.0, 1.0, 1.0], if close_hov { 0.95 } else { 0.65 });
+    fill_circle(&mut st.buf, ccx, ccy, 14.0, if close_hov { [0.95, 0.30, 0.42] } else { [1.0, 1.0, 1.0] }, if close_hov { 0.85 } else { 0.13 });
+    stroke_rrect(&mut st.buf, RectF { x: ccx - 14.0, y: ccy - 14.0, w: 28.0, h: 28.0 }, 14.0, 1.0, [1.0, 1.0, 1.0], 0.28);
+    draw_line_aa(&mut st.buf, ccx - 4.2, ccy - 4.2, ccx + 4.2, ccy + 4.2, 1.6, [1.0, 1.0, 1.0], 0.95);
+    draw_line_aa(&mut st.buf, ccx + 4.2, ccy - 4.2, ccx - 4.2, ccy + 4.2, 1.6, [1.0, 1.0, 1.0], 0.95);
 
-    // Subtle titlebar hairline separator
-    draw_hline(&mut st.buf, PAD as f32 + 1.0, PAD as f32 + CARD_W as f32 - 1.0, PAD as f32 + 42.0, [1.0, 1.0, 1.0], 0.12);
+    // Floating frosted glass cards with true blurred backdrop, inner glow, specular top edge & drop shadows
+    for card in ALL_CARDS {
+        draw_frosted_card(&mut st.buf, &st.bg_blur, card, 16.0);
+    }
 
-    // Segmented Preset Control (pure monochrome glass)
-    let p_bar = preset_bar_rect();
-    fill_rrect(&mut st.buf, p_bar, 7.0, [1.0, 1.0, 1.0], 0.06);
-    stroke_rrect(&mut st.buf, p_bar, 7.0, 1.0, [1.0, 1.0, 1.0], 0.12);
+    // Presets segmented pills
     for i in 0..3 {
         let r = preset_rect(i);
         let active = st.active_preset == Some(i);
         let hov = st.hover == Hit::Preset(i);
         if active {
-            fill_rrect(&mut st.buf, r, 5.5, [1.0, 1.0, 1.0], 0.20);
-            stroke_rrect(&mut st.buf, r, 5.5, 1.0, [1.0, 1.0, 1.0], 0.34);
-        } else if hov {
-            fill_rrect(&mut st.buf, r, 5.5, [1.0, 1.0, 1.0], 0.08);
+            fill_rrect_grad(&mut st.buf, r, 10.0, CYAN, VIOLET, 0.88);
+            stroke_rrect(&mut st.buf, r, 10.0, 1.0, [1.0, 1.0, 1.0], 0.55);
+        } else {
+            fill_rrect(&mut st.buf, r, 10.0, [1.0, 1.0, 1.0], if hov { 0.16 } else { 0.08 });
+            stroke_rrect(&mut st.buf, r, 10.0, 1.0, [1.0, 1.0, 1.0], 0.16);
         }
     }
 
-    // Grouped inset cards (ultra-clean translucent glass planes)
-    let card_particles = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 114.0, w: CARD_W as f32 - 36.0, h: 136.0 };
-    let card_behavior = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 276.0, w: CARD_W as f32 - 36.0, h: 104.0 };
-    let card_physics = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 398.0, w: CARD_W as f32 - 36.0, h: 154.0 };
-    let card_palette = RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 560.0, w: CARD_W as f32 - 36.0, h: 34.0 };
-
-    for grp in [card_particles, card_behavior, card_physics, card_palette] {
-        fill_rrect(&mut st.buf, grp, 10.0, [1.0, 1.0, 1.0], 0.055);
-        stroke_rrect(&mut st.buf, grp, 10.0, 1.0, [1.0, 1.0, 1.0], 0.13);
+    // Toggles inside behavior card
+    for i in 0..4 {
+        let tr = toggle_rect(i);
+        let on = toggle_value(&st.cfg, i);
+        if on {
+            fill_rrect_grad(&mut st.buf, tr, 10.0, CYAN, INDIGO, 0.95);
+            stroke_rrect(&mut st.buf, tr, 10.0, 1.0, [1.0, 1.0, 1.0], 0.45);
+        } else {
+            fill_rrect(&mut st.buf, tr, 10.0, [1.0, 1.0, 1.0], 0.10);
+            stroke_rrect(&mut st.buf, tr, 10.0, 1.0, [1.0, 1.0, 1.0], 0.22);
+        }
+        let kx = if on { tr.x + tr.w - 10.0 } else { tr.x + 10.0 };
+        let ky = tr.y + tr.h * 0.5;
+        fill_circle(&mut st.buf, kx, ky + 1.0, 7.5, [0.0, 0.0, 0.1], 0.35);
+        fill_circle(&mut st.buf, kx, ky, 7.2, [1.0, 1.0, 1.0], 0.98);
+        // Subtle geometric dot icon next to each label
+        let iy = toggle_row_y(i) + 15.0;
+        fill_circle(&mut st.buf, CARD_BEHAVIOR.x + 22.0, iy, 3.0, if on { CYAN } else { [1.0, 1.0, 1.0] }, if on { 0.95 } else { 0.38 });
     }
 
-    // Hairline separators inside grouped cards
-    for dy in [150.0, 182.0, 214.0] {
-        draw_hline(&mut st.buf, PAD as f32 + 30.0, PAD as f32 + CARD_W as f32 - 30.0, PAD as f32 + dy, [1.0, 1.0, 1.0], 0.05);
-    }
-    for i in 1..4 {
-        draw_hline(&mut st.buf, PAD as f32 + 30.0, PAD as f32 + CARD_W as f32 - 30.0, toggle_row_y(i), [1.0, 1.0, 1.0], 0.05);
-    }
-    for dy in [429.0, 459.0, 489.0, 519.0] {
-        draw_hline(&mut st.buf, PAD as f32 + 30.0, PAD as f32 + CARD_W as f32 - 30.0, PAD as f32 + dy, [1.0, 1.0, 1.0], 0.05);
+    // Palette swatches
+    for i in 0..PALETTES.len() {
+        let r = palette_rect(i);
+        let p = &PALETTES[i];
+        let active = is_active_palette(&st.cfg, i);
+        let hov = st.hover == Hit::Palette(i);
+        fill_rrect_grad(&mut st.buf, r, 10.0, p.top, p.shadow, 0.98);
+        if active {
+            stroke_rrect(&mut st.buf, r, 10.0, 2.2, [1.0, 1.0, 1.0], 0.98);
+        } else if hov {
+            stroke_rrect(&mut st.buf, r, 10.0, 1.4, [1.0, 1.0, 1.0], 0.65);
+        } else {
+            stroke_rrect(&mut st.buf, r, 10.0, 1.0, [1.0, 1.0, 1.0], 0.30);
+        }
     }
 
-    // Sliders (crisp thin macOS track + solid white thumb)
+    // Sliders inside physics card
     for i in 0..SLIDERS.len() {
         let tr = slider_track_rect(i);
         let s = &SLIDERS[i];
@@ -663,128 +885,90 @@ fn render(st: &mut GlassUi) {
         let knob_y = tr.y + tr.h * 0.5;
         let active = st.dragging_slider == Some(i) || st.hover == Hit::Slider(i);
 
-        fill_rrect(&mut st.buf, tr, 1.5, [1.0, 1.0, 1.0], 0.16);
-        if norm > 0.005 {
-            let fill = RectF { x: tr.x, y: tr.y, w: (norm * tr.w).max(3.0), h: tr.h };
-            fill_rrect(&mut st.buf, fill, 1.5, ACCENT, 0.95);
+        fill_rrect(&mut st.buf, tr, 2.5, [1.0, 1.0, 1.0], 0.16);
+        if norm > 0.01 {
+            let fill = RectF { x: tr.x, y: tr.y, w: (norm * tr.w).max(5.0), h: tr.h };
+            fill_rrect_grad(&mut st.buf, fill, 2.5, CYAN, VIOLET, 0.96);
         }
-        // Subtle crisp shadow under thumb
-        fill_circle(&mut st.buf, knob_x, knob_y + 1.0, if active { 7.4 } else { 6.6 }, [0.0, 0.0, 0.0], 0.36);
-        fill_circle(&mut st.buf, knob_x, knob_y, if active { 6.8 } else { 6.0 }, [0.97, 0.97, 0.99], 1.0);
+        fill_circle(&mut st.buf, knob_x, knob_y + 1.5, if active { 9.0 } else { 7.8 }, [0.02, 0.02, 0.10], 0.42);
+        fill_circle(&mut st.buf, knob_x, knob_y, if active { 7.8 } else { 6.8 }, [1.0, 1.0, 1.0], 1.0);
     }
 
-    // FPS segmented control inside ЧАСТИЦЫ card (monochrome frosted)
-    let f_bar = fps_bar_rect();
-    fill_rrect(&mut st.buf, f_bar, 6.0, [1.0, 1.0, 1.0], 0.06);
-    stroke_rrect(&mut st.buf, f_bar, 6.0, 1.0, [1.0, 1.0, 1.0], 0.12);
+    // FPS pills
     for i in 0..FPS_OPTIONS.len() {
         let r = fps_rect(i);
         let active = st.cfg.fps == FPS_OPTIONS[i];
         let hov = st.hover == Hit::Fps(i);
         if active {
-            fill_rrect(&mut st.buf, r, 4.5, [1.0, 1.0, 1.0], 0.22);
-            stroke_rrect(&mut st.buf, r, 4.5, 1.0, [1.0, 1.0, 1.0], 0.34);
-        } else if hov {
-            fill_rrect(&mut st.buf, r, 4.5, [1.0, 1.0, 1.0], 0.08);
-        }
-    }
-
-    // Pure monochrome frosted toggle switches
-    for i in 0..4 {
-        let tr = toggle_rect(i);
-        let on = toggle_value(&st.cfg, i);
-        if on {
-            fill_rrect(&mut st.buf, tr, 9.0, [1.0, 1.0, 1.0], 0.88);
+            fill_rrect_grad(&mut st.buf, r, 9.0, CYAN, INDIGO, 0.92);
+            stroke_rrect(&mut st.buf, r, 9.0, 1.0, [1.0, 1.0, 1.0], 0.50);
         } else {
-            fill_rrect(&mut st.buf, tr, 9.0, [1.0, 1.0, 1.0], 0.09);
-            stroke_rrect(&mut st.buf, tr, 9.0, 1.0, [1.0, 1.0, 1.0], 0.22);
-        }
-        let kx = if on { tr.x + tr.w - 9.0 } else { tr.x + 9.0 };
-        let ky = tr.y + tr.h * 0.5;
-        if on {
-            fill_circle(&mut st.buf, kx, ky, 6.4, [0.10, 0.10, 0.12], 0.96);
-        } else {
-            fill_circle(&mut st.buf, kx, ky, 6.2, [0.95, 0.95, 0.97], 0.82);
+            fill_rrect(&mut st.buf, r, 9.0, [1.0, 1.0, 1.0], if hov { 0.16 } else { 0.08 });
+            stroke_rrect(&mut st.buf, r, 9.0, 1.0, [1.0, 1.0, 1.0], 0.16);
         }
     }
 
-    // Palette dots (compact macOS color picker row)
-    for i in 0..PALETTES.len() {
-        let (px, py) = palette_dot_center(i);
-        let p = &PALETTES[i];
-        let active = is_active_palette(&st.cfg, i);
-        let hov = st.hover == Hit::Palette(i);
-        if active {
-            fill_circle(&mut st.buf, px, py, 9.8, [0.0, 0.0, 0.0], 0.0);
-            stroke_rrect(&mut st.buf, RectF { x: px - 10.0, y: py - 10.0, w: 20.0, h: 20.0 }, 10.0, 1.6, [0.94, 0.95, 0.98], 0.95);
-        } else if hov {
-            stroke_rrect(&mut st.buf, RectF { x: px - 9.5, y: py - 9.5, w: 19.0, h: 19.0 }, 9.5, 1.2, [1.0, 1.0, 1.0], 0.40);
-        }
-        fill_circle(&mut st.buf, px, py, 7.0, p.top, 0.98);
-        fill_circle(&mut st.buf, px + 1.4, py + 1.6, 4.2, p.shadow, 0.72);
-    }
+    // Status indicator dot
+    fill_circle(&mut st.buf, 34.0, 463.0, 4.0, CYAN, 0.95);
 
-    // Footer divider & buttons
-    draw_hline(&mut st.buf, PAD as f32 + 1.0, PAD as f32 + CARD_W as f32 - 1.0, PAD as f32 + 603.0, [1.0, 1.0, 1.0], 0.06);
-
+    // Action buttons
     let sb = save_btn_rect();
-    fill_rrect(&mut st.buf, sb, 7.0, [1.0, 1.0, 1.0], if st.hover == Hit::Save { 0.98 } else { 0.88 });
+    fill_rrect_grad(&mut st.buf, sb, 12.0, CYAN, VIOLET, if st.hover == Hit::Save { 1.0 } else { 0.88 });
+    stroke_rrect(&mut st.buf, sb, 12.0, 1.0, [1.0, 1.0, 1.0], 0.55);
 
     let rb = reset_btn_rect();
-    fill_rrect(&mut st.buf, rb, 7.0, [1.0, 1.0, 1.0], if st.hover == Hit::Reset { 0.14 } else { 0.08 });
-    stroke_rrect(&mut st.buf, rb, 7.0, 1.0, [1.0, 1.0, 1.0], 0.10);
+    fill_rrect(&mut st.buf, rb, 12.0, [1.0, 1.0, 1.0], if st.hover == Hit::Reset { 0.20 } else { 0.11 });
+    stroke_rrect(&mut st.buf, rb, 12.0, 1.0, [1.0, 1.0, 1.0], 0.25);
 
     let fb = file_btn_rect();
-    fill_rrect(&mut st.buf, fb, 7.0, [1.0, 1.0, 1.0], if st.hover == Hit::OpenFile { 0.14 } else { 0.08 });
-    stroke_rrect(&mut st.buf, fb, 7.0, 1.0, [1.0, 1.0, 1.0], 0.10);
+    fill_rrect(&mut st.buf, fb, 12.0, [1.0, 1.0, 1.0], if st.hover == Hit::OpenFile { 0.20 } else { 0.11 });
+    stroke_rrect(&mut st.buf, fb, 12.0, 1.0, [1.0, 1.0, 1.0], 0.25);
 
-    // Text pass
+    // Crisp anti-aliased text pass
     let f_title = st.font_title;
     let f_sec = st.font_sec;
     let f_reg = st.font_reg;
     let f_semi = st.font_semi;
     let f_small = st.font_small;
 
-    draw_text(st, "Winsnowfall", RectF { x: PAD as f32, y: PAD as f32 + 10.0, w: CARD_W as f32, h: 24.0 }, f_title, TEXT_PRI, 0.95, win32::DT_CENTER);
+    draw_text(st, "Winsnowfall", RectF { x: 64.0, y: 20.0, w: 120.0, h: 30.0 }, f_title, TEXT_PRI, 0.98, win32::DT_LEFT);
+    draw_text(st, "v0.3.5", badge, f_small, TEXT_VAL, 0.95, win32::DT_CENTER);
 
+    draw_text(st, "ПРЕСЕТЫ", RectF { x: CARD_PRESETS.x + 16.0, y: CARD_PRESETS.y + 11.0, w: 140.0, h: 16.0 }, f_sec, TEXT_SEC, 0.90, win32::DT_LEFT);
     for (i, name) in ["Лёгкий", "Средний", "Метель"].iter().enumerate() {
         let r = preset_rect(i);
         let active = st.active_preset == Some(i);
-        draw_text(st, name, r, if active { f_semi } else { f_reg }, TEXT_PRI, if active { 0.96 } else { 0.68 }, win32::DT_CENTER);
+        draw_text(st, name, r, if active { f_semi } else { f_reg }, TEXT_PRI, if active { 1.0 } else { 0.80 }, win32::DT_CENTER);
     }
 
-    // Section headers
-    draw_text(st, "ЧАСТИЦЫ", RectF { x: PAD as f32 + 28.0, y: PAD as f32 + 95.0, w: 200.0, h: 16.0 }, f_sec, TEXT_SEC, 0.85, win32::DT_LEFT);
-    draw_text(st, "ПОВЕДЕНИЕ", RectF { x: PAD as f32 + 28.0, y: PAD as f32 + 257.0, w: 200.0, h: 16.0 }, f_sec, TEXT_SEC, 0.85, win32::DT_LEFT);
-    draw_text(st, "ФИЗИКА И СНЕГ", RectF { x: PAD as f32 + 28.0, y: PAD as f32 + 382.0, w: 200.0, h: 16.0 }, f_sec, TEXT_SEC, 0.85, win32::DT_LEFT);
+    draw_text(st, "ПОВЕДЕНИЕ", RectF { x: CARD_BEHAVIOR.x + 16.0, y: CARD_BEHAVIOR.y + 11.0, w: 160.0, h: 16.0 }, f_sec, TEXT_SEC, 0.90, win32::DT_LEFT);
+    for (i, label) in TOGGLE_LABELS.iter().enumerate() {
+        draw_text(st, label, RectF { x: CARD_BEHAVIOR.x + 34.0, y: toggle_row_y(i) + 3.0, w: 195.0, h: 24.0 }, f_reg, TEXT_PRI, 0.94, win32::DT_LEFT);
+    }
 
+    draw_text(st, "ПАЛИТРА СНЕГА", RectF { x: CARD_PALETTE.x + 16.0, y: CARD_PALETTE.y + 11.0, w: 180.0, h: 16.0 }, f_sec, TEXT_SEC, 0.90, win32::DT_LEFT);
+
+    draw_text(st, "ЧАСТИЦЫ И ФИЗИКА", RectF { x: CARD_PHYSICS.x + 16.0, y: CARD_PHYSICS.y + 11.0, w: 220.0, h: 16.0 }, f_sec, TEXT_SEC, 0.90, win32::DT_LEFT);
     for (i, s) in SLIDERS.iter().enumerate() {
-        draw_text(st, s.label, RectF { x: PAD as f32 + 30.0, y: PAD as f32 + s.y + 4.0, w: 112.0, h: 22.0 }, f_reg, TEXT_PRI, 0.90, win32::DT_LEFT);
+        draw_text(st, s.label, RectF { x: CARD_PHYSICS.x + 16.0, y: s.y, w: 106.0, h: 22.0 }, f_reg, TEXT_PRI, 0.92, win32::DT_LEFT);
         let val_str = slider_label(&st.cfg, i);
-        draw_text(st, &val_str, RectF { x: PAD as f32 + 338.0, y: PAD as f32 + s.y + 4.0, w: 54.0, h: 22.0 }, f_small, TEXT_VAL, 0.86, win32::DT_RIGHT);
+        draw_text(st, &val_str, RectF { x: CARD_PHYSICS.x + 294.0, y: s.y, w: 54.0, h: 22.0 }, f_semi, TEXT_VAL, 0.96, win32::DT_RIGHT);
     }
 
-    draw_text(st, "Частота", RectF { x: PAD as f32 + 30.0, y: PAD as f32 + 220.0, w: 100.0, h: 22.0 }, f_reg, TEXT_PRI, 0.90, win32::DT_LEFT);
+    draw_text(st, "FPS", RectF { x: CARD_FPS.x + 16.0, y: CARD_FPS.y + 7.0, w: 68.0, h: 22.0 }, f_sec, TEXT_SEC, 0.92, win32::DT_LEFT);
     for (i, f) in FPS_OPTIONS.iter().enumerate() {
         let r = fps_rect(i);
         let active = st.cfg.fps == *f;
-        draw_text(st, &format!("{}", f), r, if active { f_semi } else { f_small }, TEXT_PRI, if active { 0.96 } else { 0.64 }, win32::DT_CENTER);
+        draw_text(st, &format!("{}", f), r, if active { f_semi } else { f_small }, TEXT_PRI, if active { 1.0 } else { 0.78 }, win32::DT_CENTER);
     }
-
-    for (i, label) in TOGGLE_LABELS.iter().enumerate() {
-        draw_text(st, label, RectF { x: PAD as f32 + 30.0, y: toggle_row_y(i) + 1.0, w: 280.0, h: 24.0 }, f_reg, TEXT_PRI, 0.90, win32::DT_LEFT);
-    }
-
-    draw_text(st, "Палитра снега", RectF { x: PAD as f32 + 30.0, y: PAD as f32 + 566.0, w: 180.0, h: 22.0 }, f_reg, TEXT_PRI, 0.90, win32::DT_LEFT);
 
     let status_copy = st.status.clone();
-    draw_text(st, &status_copy, RectF { x: PAD as f32 + 18.0, y: PAD as f32 + 613.0, w: 140.0, h: 28.0 }, f_small, TEXT_SEC, 0.85, win32::DT_LEFT);
+    draw_text(st, &status_copy, RectF { x: 46.0, y: 452.0, w: 290.0, h: 22.0 }, f_small, TEXT_SEC, 0.92, win32::DT_LEFT);
 
-    draw_text(st, "Сохранить", sb, f_semi, TEXT_DARK, 0.96, win32::DT_CENTER);
-    draw_text(st, "Сброс", rb, f_reg, TEXT_PRI, 0.88, win32::DT_CENTER);
-    draw_text(st, "Файл", fb, f_reg, TEXT_PRI, 0.88, win32::DT_CENTER);
+    draw_text(st, "Сохранить", sb, f_semi, [1.0, 1.0, 1.0], 1.0, win32::DT_CENTER);
+    draw_text(st, "Сбросить", rb, f_reg, TEXT_PRI, 0.94, win32::DT_CENTER);
+    draw_text(st, "Конфиг", fb, f_reg, TEXT_PRI, 0.94, win32::DT_CENTER);
 
-    // Copy premultiplied buffer into DIB and repaint over live DWM Acrylic blur
     unsafe {
         std::ptr::copy_nonoverlapping(st.buf.as_ptr(), st.bits, total);
         win32::InvalidateRect(st.hwnd, std::ptr::null(), 0);
@@ -806,17 +990,15 @@ unsafe extern "system" fn settings_wnd_proc(
     match msg {
         win32::WM_ERASEBKGND => 1,
         win32::WM_PAINT => {
-            let mut ps = unsafe { std::mem::zeroed::<win32::PAINTSTRUCT>() };
-            let hdc = unsafe { win32::BeginPaint(hwnd, &mut ps) };
+            let mut ps = std::mem::zeroed::<win32::PAINTSTRUCT>();
+            let hdc = win32::BeginPaint(hwnd, &mut ps);
             UI.with(|cell| {
                 let st = cell.borrow();
                 if !st.mem_dc.is_null() {
-                    unsafe {
-                        win32::BitBlt(hdc, 0, 0, WIN_W, WIN_H, st.mem_dc, 0, 0, win32::SRCCOPY);
-                    }
+                    win32::BitBlt(hdc, 0, 0, WIN_W, WIN_H, st.mem_dc, 0, 0, win32::SRCCOPY);
                 }
             });
-            unsafe { win32::EndPaint(hwnd, &ps) };
+            win32::EndPaint(hwnd, &ps);
             0
         }
         win32::WM_MOUSEMOVE => {
@@ -836,7 +1018,7 @@ unsafe extern "system" fn settings_wnd_proc(
                     let norm = ((mx - tr.x) / tr.w).clamp(0.0, 1.0);
                     set_slider_value(&mut st.cfg, idx, norm);
                     st.active_preset = None;
-                    st.status = "Не сохранено".to_string();
+                    st.status = "Применено на лету (не сохранено)".to_string();
                     LIVE_DIRTY.store(true, Ordering::Relaxed);
                     render(&mut st);
                     return;
@@ -848,7 +1030,6 @@ unsafe extern "system" fn settings_wnd_proc(
                     dwHoverTime: 0,
                 };
                 win32::TrackMouseEvent(&mut tme);
-
                 let new_hover = hit_test(mx, my);
                 if new_hover != st.hover {
                     st.hover = new_hover;
@@ -882,7 +1063,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         let name = match i { 0 => "light", 1 => "medium", _ => "blizzard" };
                         st.cfg.apply_preset(name);
                         st.active_preset = Some(i);
-                        st.status = format!("Пресет: {}", ["Лёгкий", "Средний", "Метель"][i]);
+                        st.status = format!("Пресет «{}» применён", ["Лёгкий", "Средний", "Метель"][i]);
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
@@ -893,19 +1074,19 @@ unsafe extern "system" fn settings_wnd_proc(
                         let norm = ((mx - tr.x) / tr.w).clamp(0.0, 1.0);
                         set_slider_value(&mut st.cfg, i, norm);
                         st.active_preset = None;
-                        st.status = "Не сохранено".to_string();
+                        st.status = "Применено на лету (не сохранено)".to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
                     Hit::Fps(i) => {
                         st.cfg.fps = FPS_OPTIONS[i];
-                        st.status = format!("{} FPS", FPS_OPTIONS[i]);
+                        st.status = format!("Частота: {} FPS", FPS_OPTIONS[i]);
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
                     Hit::Toggle(i) => {
                         flip_toggle(&mut st.cfg, i);
-                        st.status = "Не сохранено".to_string();
+                        st.status = "Применено на лету (не сохранено)".to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
@@ -914,21 +1095,21 @@ unsafe extern "system" fn settings_wnd_proc(
                         st.cfg.top = p.top;
                         st.cfg.mid = p.mid;
                         st.cfg.shadow = p.shadow;
-                        st.status = format!("Палитра: {}", p.name);
+                        st.status = format!("Палитра «{}» применена", p.name);
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
                     Hit::Save => {
                         match st.cfg.save(&st.cfg_path) {
-                            Ok(_) => st.status = "Сохранено".to_string(),
-                            Err(_) => st.status = "Ошибка записи".to_string(),
+                            Ok(_) => st.status = "Сохранено в winsnowfall.conf".to_string(),
+                            Err(_) => st.status = "Ошибка сохранения файла".to_string(),
                         }
                         render(&mut st);
                     }
                     Hit::Reset => {
                         st.cfg = Config::default();
                         st.active_preset = Some(1);
-                        st.status = "По умолчанию".to_string();
+                        st.status = "Сброшено на значения по умолчанию".to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
@@ -936,13 +1117,10 @@ unsafe extern "system" fn settings_wnd_proc(
                         OPEN_FILE_REQ.store(true, Ordering::Relaxed);
                     }
                     Hit::None => {
-                        let card = RectF { x: PAD as f32, y: PAD as f32, w: CARD_W as f32, h: CARD_H as f32 };
-                        if card.contains(mx, my) {
-                            st.dragging_window = true;
-                            win32::GetCursorPos(&mut st.drag_start_cursor);
-                            st.drag_start_win = win32::POINT { x: st.win_x, y: st.win_y };
-                            win32::SetCapture(hwnd);
-                        }
+                        st.dragging_window = true;
+                        win32::GetCursorPos(&mut st.drag_start_cursor);
+                        st.drag_start_win = win32::POINT { x: st.win_x, y: st.win_y };
+                        win32::SetCapture(hwnd);
                     }
                 }
             });
@@ -1009,7 +1187,11 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
         st.cfg_path = cfg_path.clone();
 
         if st.hwnd.is_null() {
-            let cls = win32::wide("WinsnowfallGlassSettings");
+            let (sharp, blur) = build_backgrounds();
+            st.bg_sharp = sharp;
+            st.bg_blur = blur;
+
+            let cls = win32::wide("WinsnowfallGlassDashboard");
             let wc = win32::WNDCLASSEXW {
                 cbSize: std::mem::size_of::<win32::WNDCLASSEXW>() as u32,
                 style: 0,
@@ -1031,7 +1213,7 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
             st.win_x = (sx - WIN_W) / 2;
             st.win_y = (sy - WIN_H) / 2;
 
-            let title = win32::wide("Winsnowfall");
+            let title = win32::wide("Winsnowfall — Настройки");
             let hwnd = unsafe {
                 win32::CreateWindowExW(
                     win32::WS_EX_TOPMOST | win32::WS_EX_TOOLWINDOW,
@@ -1050,16 +1232,7 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
             };
             st.hwnd = hwnd;
 
-            // Enable REAL live Windows 11/10 Acrylic blur behind the window!
             unsafe {
-                let margins = win32::MARGINS {
-                    cxLeftWidth: -1,
-                    cxRightWidth: -1,
-                    cyTopHeight: -1,
-                    cyBottomHeight: -1,
-                };
-                win32::DwmExtendFrameIntoClientArea(hwnd, &margins);
-
                 let dark: i32 = 1;
                 win32::DwmSetWindowAttribute(
                     hwnd,
@@ -1067,7 +1240,6 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
                     &dark as *const _ as *const c_void,
                     std::mem::size_of::<i32>() as u32,
                 );
-
                 let round: i32 = win32::DWMWCP_ROUND;
                 win32::DwmSetWindowAttribute(
                     hwnd,
@@ -1075,29 +1247,6 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
                     &round as *const _ as *const c_void,
                     std::mem::size_of::<i32>() as u32,
                 );
-
-                let backdrop: i32 = win32::DWMSBT_TRANSIENTWINDOW;
-                let hr = win32::DwmSetWindowAttribute(
-                    hwnd,
-                    win32::DWMWA_SYSTEMBACKDROP_TYPE,
-                    &backdrop as *const _ as *const c_void,
-                    std::mem::size_of::<i32>() as u32,
-                );
-                if hr != 0 {
-                    // Windows 10 fallback: SetWindowCompositionAttribute Acrylic blur
-                    let mut policy = win32::ACCENT_POLICY {
-                        accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
-                        accent_flags: 2,
-                        gradient_color: 0x66_1C2026,
-                        animation_id: 0,
-                    };
-                    let mut data = win32::WINDOWCOMPOSITIONATTRIBDATA {
-                        attrib: 19, // WCA_ACCENT_POLICY
-                        pv_data: &mut policy as *mut _ as *mut c_void,
-                        cb_data: std::mem::size_of::<win32::ACCENT_POLICY>(),
-                    };
-                    win32::set_window_composition_attribute(hwnd, &mut data);
-                }
             }
 
             let (dc, dib, old, bits) = create_dib(WIN_W, WIN_H);
@@ -1108,7 +1257,7 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
 
             let face = win32::wide("Segoe UI");
             unsafe {
-                st.font_title = win32::CreateFontW(-14, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
+                st.font_title = win32::CreateFontW(-19, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_sec = win32::CreateFontW(-10, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_reg = win32::CreateFontW(-13, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_semi = win32::CreateFontW(-12, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
