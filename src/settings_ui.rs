@@ -3,42 +3,11 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::config::{format_hex, Config};
+use crate::config::Config;
 use crate::win32;
 
-// Full layered window includes room around the 720x476 glass panel so 3D liquid-chrome
-// torus rings and spheres partially protrude beyond the panel edges.
-const WIN_W: i32 = 820;
-const WIN_H: i32 = 560;
-const PANEL_X: f32 = 50.0;
-const PANEL_Y: f32 = 42.0;
-const PANEL_W: f32 = 720.0;
-const PANEL_H: f32 = 476.0;
-const PANEL_R: f32 = 20.0;
-const HEADER_H: f32 = 44.0;
-
-// Design tokens (exported in README / final CSS vars)
-const BG_DARK_TOP: [f32; 3] = [0.067, 0.067, 0.067];    // #111111
-const BG_DARK_BOT: [f32; 3] = [0.086, 0.086, 0.086];    // #161616
-const GLASS_TINT: [f32; 3] = [0.094, 0.094, 0.102];     // rgb(24, 24, 26)
-const GLASS_ALPHA: f32 = 0.58;                          // rgba(24, 24, 26, 0.58)
-const GRAIN_OPACITY: f32 = 0.055;                       // 0.04..0.07 matte SVG noise
-const SATURATE: f32 = 1.15;                             // saturate(115%)
-
-// Liquid chrome metallic reflections
-const CHROME_CHAMPAGNE: [f32; 3] = [0.847, 0.824, 0.745]; // #d8d2be
-const CHROME_TAUPE: [f32; 3] = [0.561, 0.549, 0.510];     // #8f8c82
-const CHROME_STEEL: [f32; 3] = [0.494, 0.522, 0.549];     // #7e858c
-
-// Strictly monochrome UI typography & accents
-const TEXT_MUTED: [f32; 3] = [0.557, 0.557, 0.576];     // #8e8e93
-const TEXT_BRIGHT: [f32; 3] = [0.949, 0.949, 0.949];    // #f2f2f2
-const TEXT_ON_LIGHT: [f32; 3] = [0.086, 0.086, 0.094];  // #161618
-
-// macOS glossy window controls
-const DOT_RED: [f32; 3] = [1.0, 0.373, 0.337];          // #ff5f56
-const DOT_YELLOW: [f32; 3] = [1.0, 0.741, 0.180];       // #ffbd2e
-const DOT_GREEN: [f32; 3] = [0.153, 0.788, 0.247];      // #27c93f
+const WIN_W: i32 = 440;
+const WIN_H: i32 = 656;
 
 const FPS_OPTIONS: [u32; 5] = [30, 60, 120, 144, 240];
 
@@ -60,20 +29,52 @@ const PALETTES: [PalettePreset; 5] = [
 pub static LIVE_DIRTY: AtomicBool = AtomicBool::new(false);
 pub static OPEN_FILE_REQ: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Snow = 0,
-    Physics = 1,
-    Look = 2,
+// Calm tactile Neumorphism theme tokens (Dark default <-> Light)
+#[derive(Clone, Copy)]
+struct Theme {
+    bg: [f32; 3],
+    shadow_dark: [f32; 3],
+    shadow_light: [f32; 3],
+    shadow_alpha: f32,
+    light_alpha: f32,
+    text_pri: [f32; 3],
+    text_sec: [f32; 3],
+    accent: [f32; 3],
+    on_accent: [f32; 3],
+    divider: f32,
 }
+
+const THEME_DARK: Theme = Theme {
+    bg: [0.118, 0.125, 0.141],           // #1E2024
+    shadow_dark: [0.055, 0.059, 0.071],  // #0E0F12
+    shadow_light: [0.220, 0.235, 0.267], // #383C44
+    shadow_alpha: 0.78,
+    light_alpha: 0.52,
+    text_pri: [0.925, 0.933, 0.949],     // #ECEEF2
+    text_sec: [0.525, 0.549, 0.596],     // #868C98
+    accent: [0.424, 0.620, 1.0],         // #6C9EFF
+    on_accent: [0.075, 0.086, 0.118],
+    divider: 0.07,
+};
+
+const THEME_LIGHT: Theme = Theme {
+    bg: [0.902, 0.914, 0.937],           // #E6E9EF
+    shadow_dark: [0.686, 0.718, 0.776],  // #AFB7C6
+    shadow_light: [1.0, 1.0, 1.0],       // #FFFFFF
+    shadow_alpha: 0.68,
+    light_alpha: 0.92,
+    text_pri: [0.118, 0.133, 0.161],     // #1E2229
+    text_sec: [0.424, 0.455, 0.518],     // #6C7484
+    accent: [0.294, 0.482, 0.925],       // #4B7BEC
+    on_accent: [1.0, 1.0, 1.0],
+    divider: 0.09,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hit {
     None,
     Close,
-    Minimize,
-    Zoom,
-    Tab(usize),
+    ThemeToggle,
     Preset(usize),
     Slider(usize),
     Fps(usize),
@@ -99,31 +100,31 @@ impl RectF {
 }
 
 struct SliderDef {
-    idx: usize,
     label: &'static str,
     y: f32,
     min: f32,
     max: f32,
 }
 
-const SNOW_SLIDERS: [SliderDef; 3] = [
-    SliderDef { idx: 0, label: "Плотность", y: 178.0, min: 0.0, max: 1000.0 },
-    SliderDef { idx: 1, label: "Макс. частиц", y: 224.0, min: 200.0, max: 20000.0 },
-    SliderDef { idx: 2, label: "Размер частиц", y: 270.0, min: 0.3, max: 2.5 },
+const SLIDERS: [SliderDef; 8] = [
+    SliderDef { label: "Плотность", y: 126.0, min: 0.0, max: 1000.0 },
+    SliderDef { label: "Макс. частиц", y: 162.0, min: 200.0, max: 20000.0 },
+    SliderDef { label: "Размер частиц", y: 198.0, min: 0.3, max: 2.5 },
+    SliderDef { label: "Высота сугробов", y: 234.0, min: 4.0, max: 80.0 },
+    SliderDef { label: "Ветер", y: 270.0, min: -150.0, max: 150.0 },
+    SliderDef { label: "Порывы", y: 306.0, min: 0.0, max: 150.0 },
+    SliderDef { label: "Позёмка", y: 342.0, min: 0.0, max: 2.5 },
+    SliderDef { label: "Оттенок света", y: 378.0, min: -1.0, max: 1.0 },
 ];
 
-const PHYSICS_SLIDERS: [SliderDef; 4] = [
-    SliderDef { idx: 3, label: "Высота сугробов", y: 178.0, min: 4.0, max: 80.0 },
-    SliderDef { idx: 4, label: "Ветер", y: 224.0, min: -150.0, max: 150.0 },
-    SliderDef { idx: 5, label: "Порывы ветра", y: 270.0, min: 0.0, max: 150.0 },
-    SliderDef { idx: 6, label: "Позёмка", y: 316.0, min: 0.0, max: 2.5 },
+const TOGGLE_LABELS: [&str; 4] = [
+    "Внутри окон",
+    "Панель задач",
+    "Сосульки",
+    "Мышь",
 ];
 
-const LOOK_SLIDERS: [SliderDef; 1] = [
-    SliderDef { idx: 7, label: "Оттенок света", y: 178.0, min: -1.0, max: 1.0 },
-];
-
-struct GlassUi {
+struct NeuUi {
     hwnd: win32::HWND,
     mem_dc: win32::HDC,
     dib: win32::HBITMAP,
@@ -133,27 +134,16 @@ struct GlassUi {
     txt_dib: win32::HBITMAP,
     txt_old: win32::HGDIOBJ,
     txt_bits: *mut u32,
-    font_display: win32::HGDIOBJ,
-    font_display_sub: win32::HGDIOBJ,
-    font_header: win32::HGDIOBJ,
-    font_nav: win32::HGDIOBJ,
+    font_title: win32::HGDIOBJ,
+    font_sub: win32::HGDIOBJ,
     font_reg: win32::HGDIOBJ,
     font_semi: win32::HGDIOBJ,
-    font_badge: win32::HGDIOBJ,
+    font_small: win32::HGDIOBJ,
 
-    // Pre-rendered scene:
-    // chrome_outside: premultiplied RGBA of protruding 3D liquid-chrome rings/spheres outside panel
-    // panel_blurred_rgb: heavily blurred & 115%-saturated chrome over #111111-#161616 inside panel
-    // grain: fine matte noise values [-0.5..0.5]
-    chrome_outside: Vec<[f32; 4]>,
-    panel_blurred_rgb: Vec<[f32; 3]>,
-    grain: Vec<f32>,
     buf: Vec<u32>,
-
     cfg: Config,
     cfg_path: PathBuf,
     visible: bool,
-    tab: Tab,
     status: String,
     active_preset: Option<usize>,
 
@@ -166,7 +156,7 @@ struct GlassUi {
     win_y: i32,
 }
 
-impl Default for GlassUi {
+impl Default for NeuUi {
     fn default() -> Self {
         Self {
             hwnd: std::ptr::null_mut(),
@@ -178,22 +168,16 @@ impl Default for GlassUi {
             txt_dib: std::ptr::null_mut(),
             txt_old: std::ptr::null_mut(),
             txt_bits: std::ptr::null_mut(),
-            font_display: std::ptr::null_mut(),
-            font_display_sub: std::ptr::null_mut(),
-            font_header: std::ptr::null_mut(),
-            font_nav: std::ptr::null_mut(),
+            font_title: std::ptr::null_mut(),
+            font_sub: std::ptr::null_mut(),
             font_reg: std::ptr::null_mut(),
             font_semi: std::ptr::null_mut(),
-            font_badge: std::ptr::null_mut(),
-            chrome_outside: Vec::new(),
-            panel_blurred_rgb: Vec::new(),
-            grain: Vec::new(),
+            font_small: std::ptr::null_mut(),
             buf: Vec::new(),
             cfg: Config::default(),
             cfg_path: PathBuf::new(),
             visible: false,
-            tab: Tab::Snow,
-            status: "LIVE".to_string(),
+            status: "Применяется на лету".to_string(),
             active_preset: Some(1),
             hover: Hit::None,
             dragging_slider: None,
@@ -207,66 +191,10 @@ impl Default for GlassUi {
 }
 
 thread_local! {
-    static UI: RefCell<GlassUi> = RefCell::new(GlassUi::default());
+    static UI: RefCell<NeuUi> = RefCell::new(NeuUi::default());
 }
 
-// ============================================================ Vector & Math helpers
-
-#[inline]
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-#[inline]
-fn v_add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-#[inline]
-fn v_sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-#[inline]
-fn v_mul(a: [f32; 3], s: f32) -> [f32; 3] {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
-#[inline]
-fn v_dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-#[inline]
-fn v_len(a: [f32; 3]) -> f32 {
-    v_dot(a, a).sqrt()
-}
-
-#[inline]
-fn v_norm(a: [f32; 3]) -> [f32; 3] {
-    let l = v_len(a).max(1e-6);
-    [a[0] / l, a[1] / l, a[2] / l]
-}
-
-#[inline]
-fn v_reflect(d: [f32; 3], n: [f32; 3]) -> [f32; 3] {
-    v_sub(d, v_mul(n, 2.0 * v_dot(d, n)))
-}
-
-#[inline]
-fn rot_x(p: [f32; 3], c: f32, s: f32) -> [f32; 3] {
-    [p[0], c * p[1] - s * p[2], s * p[1] + c * p[2]]
-}
-
-#[inline]
-fn rot_y(p: [f32; 3], c: f32, s: f32) -> [f32; 3] {
-    [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]]
-}
-
-#[inline]
-fn rot_z(p: [f32; 3], c: f32, s: f32) -> [f32; 3] {
-    [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]]
-}
+// ============================================================ SDF & Neumorphism primitives
 
 #[inline]
 fn sd_rounded_rect(px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32) -> f32 {
@@ -278,251 +206,29 @@ fn sd_rounded_rect(px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32)
 }
 
 #[inline]
-fn blend_premul(dst: &mut u32, r: f32, g: f32, b: f32, a: f32) {
+fn pack_rgb(c: [f32; 3]) -> u32 {
+    let r = (c[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    let g = (c[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    let b = (c[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    0xFF00_0000 | (r << 16) | (g << 8) | b
+}
+
+#[inline]
+fn blend_px(dst: &mut u32, r: f32, g: f32, b: f32, a: f32) {
     if a <= 0.002 {
         return;
     }
     let a = a.clamp(0.0, 1.0);
     let inv = 1.0 - a;
-    let sr = r.clamp(0.0, 1.0) * a * 255.0;
-    let sg = g.clamp(0.0, 1.0) * a * 255.0;
-    let sb = b.clamp(0.0, 1.0) * a * 255.0;
-    let sa = a * 255.0;
-
     let ex = *dst;
-    if ex == 0 {
-        *dst = (((sa + 0.5) as u32) << 24)
-            | (((sr + 0.5) as u32) << 16)
-            | (((sg + 0.5) as u32) << 8)
-            | ((sb + 0.5) as u32);
-        return;
-    }
     let db = (ex & 0xFF) as f32;
     let dg = ((ex >> 8) & 0xFF) as f32;
     let dr = ((ex >> 16) & 0xFF) as f32;
-    let da = ((ex >> 24) & 0xFF) as f32;
-    let oa = (sa + da * inv + 0.5).clamp(0.0, 255.0) as u32;
-    let or_ = (sr + dr * inv + 0.5).clamp(0.0, 255.0) as u32;
-    let og = (sg + dg * inv + 0.5).clamp(0.0, 255.0) as u32;
-    let ob = (sb + db * inv + 0.5).clamp(0.0, 255.0) as u32;
-    *dst = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+    let or_ = (r.clamp(0.0, 1.0) * a * 255.0 + dr * inv + 0.5).clamp(0.0, 255.0) as u32;
+    let og = (g.clamp(0.0, 1.0) * a * 255.0 + dg * inv + 0.5).clamp(0.0, 255.0) as u32;
+    let ob = (b.clamp(0.0, 1.0) * a * 255.0 + db * inv + 0.5).clamp(0.0, 255.0) as u32;
+    *dst = 0xFF00_0000 | (or_ << 16) | (og << 8) | ob;
 }
-
-#[inline]
-fn saturate_rgb(c: [f32; 3], sat: f32) -> [f32; 3] {
-    let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    [
-        (luma + (c[0] - luma) * sat).clamp(0.0, 1.0),
-        (luma + (c[1] - luma) * sat).clamp(0.0, 1.0),
-        (luma + (c[2] - luma) * sat).clamp(0.0, 1.0),
-    ]
-}
-
-// ============================================================ Liquid Chrome 3D Scene (SDF Raymarch)
-
-#[inline]
-fn sd_torus(p: [f32; 3], major_r: f32, minor_r: f32) -> f32 {
-    let qx = (p[0] * p[0] + p[2] * p[2]).sqrt() - major_r;
-    (qx * qx + p[1] * p[1]).sqrt() - minor_r
-}
-
-#[inline]
-fn scene_sdf(p: [f32; 3]) -> f32 {
-    // 1. Large liquid-chrome torus protruding past bottom-right corner
-    let mut q1 = v_sub(p, [1.55, 1.05, 0.0]);
-    q1 = rot_z(q1, 0.88, -0.47);
-    q1 = rot_x(q1, 0.52, 0.85);
-    let d1 = sd_torus(q1, 1.18, 0.29);
-
-    // 2. Second chrome torus peeking past top-left / left edge
-    let mut q2 = v_sub(p, [-2.15, -0.15, -0.25]);
-    q2 = rot_y(q2, 0.72, 0.69);
-    q2 = rot_x(q2, 0.60, 0.80);
-    let d2 = sd_torus(q2, 0.92, 0.21);
-
-    // 3. Large chrome sphere behind top-right protruding out
-    let d3 = v_len(v_sub(p, [2.20, -0.78, -0.10])) - 0.62;
-
-    // 4. Small crisp liquid-chrome sphere hovering off right edge
-    let d4 = v_len(v_sub(p, [2.62, 0.16, 0.40])) - 0.22;
-
-    // 5. Chrome sphere partially protruding above top-right header
-    let d5 = v_len(v_sub(p, [1.28, -1.62, -0.35])) - 0.42;
-
-    d1.min(d2).min(d3).min(d4).min(d5)
-}
-
-#[inline]
-fn calc_normal(p: [f32; 3]) -> [f32; 3] {
-    const E: f32 = 0.0025;
-    let dx = scene_sdf([p[0] + E, p[1], p[2]]) - scene_sdf([p[0] - E, p[1], p[2]]);
-    let dy = scene_sdf([p[0], p[1] + E, p[2]]) - scene_sdf([p[0], p[1] - E, p[2]]);
-    let dz = scene_sdf([p[0], p[1], p[2] + E]) - scene_sdf([p[0], p[1], p[2] - E]);
-    v_norm([dx, dy, dz])
-}
-
-// Studio environment map for liquid chrome:
-// warm champagne-silver (#d8d2be, #8f8c82) + cool steel (#7e858c) + matte dark ribs
-fn sample_chrome_env(r: [f32; 3], ndv: f32) -> [f32; 3] {
-    let mut col = [0.075, 0.075, 0.078];
-
-    // Warm champagne overhead softbox band
-    let l1 = v_dot(r, v_norm([-0.45, -0.72, 0.53])).max(0.0);
-    let band1 = l1.powf(4.0) * 0.78 + l1.powf(28.0) * 0.65;
-    col = v_add(col, v_mul(CHROME_CHAMPAGNE, band1));
-
-    // Warm taupe-silver mid-right reflection
-    let l2 = v_dot(r, v_norm([0.78, -0.18, 0.60])).max(0.0);
-    let band2 = l2.powf(3.0) * 0.68 + l2.powf(20.0) * 0.38;
-    col = v_add(col, v_mul(CHROME_TAUPE, band2));
-
-    // Cool steel lower/side bounce reflection
-    let l3 = v_dot(r, v_norm([-0.68, 0.58, 0.44])).max(0.0);
-    let band3 = l3.powf(2.6) * 0.72 + l3.powf(16.0) * 0.25;
-    col = v_add(col, v_mul(CHROME_STEEL, band3));
-
-    // Dark studio horizon stripe for crisp metallic liquid contrast
-    let stripe = (1.0 - (r[1] * 3.4 - 0.35).abs()).clamp(0.0, 1.0);
-    col = v_mul(col, 1.0 - stripe * 0.52);
-
-    // Subtle specular rim reflection (Fresnel)
-    let fresnel = (1.0 - ndv).clamp(0.0, 1.0).powf(3.0);
-    col = v_add(col, v_mul(CHROME_CHAMPAGNE, fresnel * 0.26));
-
-    // Sharp studio highlight strip
-    let hi = v_dot(r, v_norm([0.12, -0.88, 0.46])).max(0.0).powf(48.0);
-    col = v_add(col, [hi * 0.85, hi * 0.82, hi * 0.74]);
-
-    [col[0].clamp(0.0, 1.0), col[1].clamp(0.0, 1.0), col[2].clamp(0.0, 1.0)]
-}
-
-fn build_scene() -> (Vec<[f32; 4]>, Vec<[f32; 3]>, Vec<f32>) {
-    let w = WIN_W as usize;
-    let h = WIN_H as usize;
-    let mut chrome_outside = vec![[0.0f32; 4]; w * h];
-    let mut scene_rgb = vec![[0.0f32; 3]; w * h];
-    let mut grain = vec![0.0f32; w * h];
-
-    let aspect = WIN_W as f32 / WIN_H as f32;
-    let ro = [0.0f32, 0.0f32, 4.4f32];
-
-    for y in 0..h {
-        let vy = y as f32 / h as f32;
-        let ny = (vy * 2.0 - 1.0) * 1.95;
-        let hy = (y as u32).wrapping_mul(668265263);
-        for x in 0..w {
-            let ux = x as f32 / w as f32;
-            let nx = (ux * 2.0 - 1.0) * 1.95 * aspect;
-
-            // Fine matte frosted noise grain
-            let mut hv = (x as u32).wrapping_mul(374761393).wrapping_add(hy);
-            hv = (hv ^ (hv >> 13)).wrapping_mul(1274126177);
-            grain[y * w + x] = ((hv ^ (hv >> 16)) & 0xFF) as f32 * (1.0 / 255.0) - 0.5;
-
-            // Base matte-black studio gradient (#111111 -> #161616)
-            let bg = [
-                lerp(BG_DARK_TOP[0], BG_DARK_BOT[0], vy),
-                lerp(BG_DARK_TOP[1], BG_DARK_BOT[1], vy),
-                lerp(BG_DARK_TOP[2], BG_DARK_BOT[2], vy),
-            ];
-
-            // Orthographic-feel low-FOV raymarch into liquid chrome scene
-            let rd = v_norm([nx * 0.28, ny * 0.28, -1.0]);
-            let ro_px = [ro[0] + nx * 0.65, ro[1] + ny * 0.65, ro[2]];
-
-            let mut t = 0.0f32;
-            let mut hit = false;
-            let mut min_d = 100.0f32;
-            for _ in 0..38 {
-                let p = v_add(ro_px, v_mul(rd, t));
-                let d = scene_sdf(p);
-                if d < min_d {
-                    min_d = d;
-                }
-                if d < 0.004 {
-                    hit = true;
-                    break;
-                }
-                t += d;
-                if t > 8.5 {
-                    break;
-                }
-            }
-
-            if hit {
-                let p = v_add(ro_px, v_mul(rd, t));
-                let n = calc_normal(p);
-                let refl = v_reflect(rd, n);
-                let ndv = v_dot(n, v_mul(rd, -1.0)).max(0.0);
-                let col = sample_chrome_env(refl, ndv);
-                scene_rgb[y * w + x] = col;
-                chrome_outside[y * w + x] = [col[0], col[1], col[2], 1.0];
-            } else {
-                // Soft anti-aliased silhouette edge for protruding objects
-                let edge_cov = if min_d < 0.028 {
-                    (1.0 - min_d / 0.028).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                scene_rgb[y * w + x] = bg;
-                if edge_cov > 0.01 {
-                    let p = v_add(ro_px, v_mul(rd, 4.4));
-                    let n = calc_normal(p);
-                    let col = sample_chrome_env(v_reflect(rd, n), 0.3);
-                    chrome_outside[y * w + x] = [col[0], col[1], col[2], edge_cov * 0.8];
-                }
-            }
-        }
-    }
-
-    // Two-pass separable box blur (radius 15 repeated twice => silky Gaussian ~28px blur!)
-    let mut blur = scene_rgb;
-    let mut tmp = vec![[0.0f32; 3]; w * h];
-    let radius: usize = 15;
-    let win = (radius * 2 + 1) as f32;
-
-    for _ in 0..2 {
-        for y in 0..h {
-            let row = y * w;
-            let (mut sr, mut sg, mut sb) = (0.0f32, 0.0f32, 0.0f32);
-            for i in 0..=radius {
-                let px = blur[row + i.min(w - 1)];
-                sr += px[0]; sg += px[1]; sb += px[2];
-            }
-            for _ in 0..radius {
-                let px = blur[row];
-                sr += px[0]; sg += px[1]; sb += px[2];
-            }
-            for x in 0..w {
-                tmp[row + x] = [sr / win, sg / win, sb / win];
-                let pa = blur[row + (x + radius + 1).min(w - 1)];
-                let ps = blur[row + x.saturating_sub(radius)];
-                sr += pa[0] - ps[0]; sg += pa[1] - ps[1]; sb += pa[2] - ps[2];
-            }
-        }
-        for x in 0..w {
-            let (mut sr, mut sg, mut sb) = (0.0f32, 0.0f32, 0.0f32);
-            for i in 0..=radius {
-                let px = tmp[i.min(h - 1) * w + x];
-                sr += px[0]; sg += px[1]; sb += px[2];
-            }
-            for _ in 0..radius {
-                let px = tmp[x];
-                sr += px[0]; sg += px[1]; sb += px[2];
-            }
-            for y in 0..h {
-                blur[y * w + x] = saturate_rgb([sr / win, sg / win, sb / win], SATURATE);
-                let pa = tmp[(y + radius + 1).min(h - 1) * w + x];
-                let ps = tmp[y.saturating_sub(radius) * w + x];
-                sr += pa[0] - ps[0]; sg += pa[1] - ps[1]; sb += pa[2] - ps[2];
-            }
-        }
-    }
-
-    (chrome_outside, blur, grain)
-}
-
-// ============================================================ Drawing primitives
 
 fn fill_rrect(buf: &mut [u32], rect: RectF, radius: f32, col: [f32; 3], alpha: f32) {
     let cx = rect.x + rect.w * 0.5;
@@ -538,28 +244,7 @@ fn fill_rrect(buf: &mut [u32], rect: RectF, radius: f32, col: [f32; 3], alpha: f
         for x in x0..=x1 {
             let d = sd_rounded_rect(x as f32 + 0.5, y as f32 + 0.5, cx, cy, hw, hh, radius);
             if d < 0.8 {
-                blend_premul(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
-            }
-        }
-    }
-}
-
-fn stroke_rrect(buf: &mut [u32], rect: RectF, radius: f32, thickness: f32, col: [f32; 3], alpha: f32) {
-    let cx = rect.x + rect.w * 0.5;
-    let cy = rect.y + rect.h * 0.5;
-    let hw = rect.w * 0.5;
-    let hh = rect.h * 0.5;
-    let x0 = (rect.x - 2.0).floor().max(0.0) as i32;
-    let x1 = (rect.x + rect.w + 2.0).ceil().min(WIN_W as f32 - 1.0) as i32;
-    let y0 = (rect.y - 2.0).floor().max(0.0) as i32;
-    let y1 = (rect.y + rect.h + 2.0).ceil().min(WIN_H as f32 - 1.0) as i32;
-    let ht = thickness * 0.5;
-    for y in y0..=y1 {
-        let row = (y * WIN_W) as usize;
-        for x in x0..=x1 {
-            let d = sd_rounded_rect(x as f32 + 0.5, y as f32 + 0.5, cx, cy, hw, hh, radius).abs() - ht;
-            if d < 0.8 {
-                blend_premul(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
+                blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
             }
         }
     }
@@ -577,7 +262,26 @@ fn fill_circle(buf: &mut [u32], cx: f32, cy: f32, r: f32, col: [f32; 3], alpha: 
             let dx = x as f32 + 0.5 - cx;
             let d = (dx * dx + dy * dy).sqrt() - r;
             if d < 0.8 {
-                blend_premul(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
+                blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
+            }
+        }
+    }
+}
+
+fn stroke_circle(buf: &mut [u32], cx: f32, cy: f32, r: f32, thickness: f32, col: [f32; 3], alpha: f32) {
+    let x0 = (cx - r - thickness - 1.5).floor().max(0.0) as i32;
+    let x1 = (cx + r + thickness + 1.5).ceil().min(WIN_W as f32 - 1.0) as i32;
+    let y0 = (cy - r - thickness - 1.5).floor().max(0.0) as i32;
+    let y1 = (cy + r + thickness + 1.5).ceil().min(WIN_H as f32 - 1.0) as i32;
+    let ht = thickness * 0.5;
+    for y in y0..=y1 {
+        let dy = y as f32 + 0.5 - cy;
+        let row = (y * WIN_W) as usize;
+        for x in x0..=x1 {
+            let dx = x as f32 + 0.5 - cx;
+            let d = ((dx * dx + dy * dy).sqrt() - r).abs() - ht;
+            if d < 0.8 {
+                blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
             }
         }
     }
@@ -590,7 +294,7 @@ fn draw_hline(buf: &mut [u32], x0: f32, x1: f32, y: f32, col: [f32; 3], alpha: f
     let sx = x0.round().max(0.0) as i32;
     let ex = x1.round().min(WIN_W as f32 - 1.0) as i32;
     for x in sx..=ex {
-        blend_premul(&mut buf[row + x as usize], col[0], col[1], col[2], alpha);
+        blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha);
     }
 }
 
@@ -613,77 +317,153 @@ fn draw_line_aa(buf: &mut [u32], x0: f32, y0: f32, x1: f32, y1: f32, width: f32,
             let dy = py - (y0 + vy * t);
             let d = (dx * dx + dy * dy).sqrt() - hr;
             if d < 0.8 {
-                blend_premul(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
+                blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
             }
         }
     }
 }
 
-// ============================================================ Layout geometry
+/// True tactile raised neumorphic rounded rectangle (soft light top-left, soft dark bottom-right)
+fn neu_raised(buf: &mut [u32], rect: RectF, radius: f32, off: f32, blur: f32, th: &Theme) {
+    let cx = rect.x + rect.w * 0.5;
+    let cy = rect.y + rect.h * 0.5;
+    let hw = rect.w * 0.5;
+    let hh = rect.h * 0.5;
+    let pad = off + blur + 2.0;
+    let x0 = (rect.x - pad).floor().max(0.0) as i32;
+    let x1 = (rect.x + rect.w + pad).ceil().min(WIN_W as f32 - 1.0) as i32;
+    let y0 = (rect.y - pad).floor().max(0.0) as i32;
+    let y1 = (rect.y + rect.h + pad).ceil().min(WIN_H as f32 - 1.0) as i32;
 
-fn traffic_center(idx: usize) -> (f32, f32) {
-    (PANEL_X + 24.0 + idx as f32 * 21.0, PANEL_Y + HEADER_H * 0.5)
-}
-
-fn tab_rect(idx: usize) -> RectF {
-    let labels_x = [PANEL_X + 430.0, PANEL_X + 516.0, PANEL_X + 608.0];
-    let widths = [74.0, 80.0, 72.0];
-    RectF { x: labels_x[idx], y: PANEL_Y + HEADER_H + 28.0, w: widths[idx], h: 26.0 }
-}
-
-fn preset_rect(idx: usize) -> RectF {
-    let xs = [PANEL_X + 42.0, PANEL_X + 124.0, PANEL_X + 214.0];
-    let ws = [74.0, 82.0, 74.0];
-    RectF { x: xs[idx], y: PANEL_Y + 332.0, w: ws[idx], h: 26.0 }
-}
-
-fn active_sliders(tab: Tab) -> &'static [SliderDef] {
-    match tab {
-        Tab::Snow => &SNOW_SLIDERS,
-        Tab::Physics => &PHYSICS_SLIDERS,
-        Tab::Look => &LOOK_SLIDERS,
+    for y in y0..=y1 {
+        let py = y as f32 + 0.5;
+        let row = (y * WIN_W) as usize;
+        for x in x0..=x1 {
+            let px = x as f32 + 0.5;
+            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, radius);
+            if d > 0.0 {
+                // Dark drop shadow (bottom-right)
+                let dd = sd_rounded_rect(px - off, py - off, cx, cy, hw, hh, radius);
+                if dd < blur {
+                    let s = (1.0 - (dd.max(0.0)) / blur).clamp(0.0, 1.0);
+                    blend_px(&mut buf[row + x as usize], th.shadow_dark[0], th.shadow_dark[1], th.shadow_dark[2], s * s * th.shadow_alpha);
+                }
+                // Light highlight shadow (top-left)
+                let dl = sd_rounded_rect(px + off, py + off, cx, cy, hw, hh, radius);
+                if dl < blur {
+                    let s = (1.0 - (dl.max(0.0)) / blur).clamp(0.0, 1.0);
+                    blend_px(&mut buf[row + x as usize], th.shadow_light[0], th.shadow_light[1], th.shadow_light[2], s * s * th.light_alpha);
+                }
+            }
+            if d < 0.8 {
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                // Very slight matte dome shading for tactile feel
+                let vy = ((py - rect.y) / rect.h.max(1.0) - 0.5) * -0.025;
+                blend_px(&mut buf[row + x as usize], th.bg[0] + vy, th.bg[1] + vy, th.bg[2] + vy, cov);
+            }
+        }
     }
 }
 
-fn slider_track_rect(def: &SliderDef) -> RectF {
-    RectF { x: PANEL_X + 360.0, y: PANEL_Y + def.y + 10.0, w: 256.0, h: 2.0 }
+/// True tactile inset / pressed neumorphic rounded rectangle
+fn neu_inset(buf: &mut [u32], rect: RectF, radius: f32, off: f32, blur: f32, th: &Theme) {
+    let cx = rect.x + rect.w * 0.5;
+    let cy = rect.y + rect.h * 0.5;
+    let hw = rect.w * 0.5;
+    let hh = rect.h * 0.5;
+    let x0 = (rect.x - 1.5).floor().max(0.0) as i32;
+    let x1 = (rect.x + rect.w + 1.5).ceil().min(WIN_W as f32 - 1.0) as i32;
+    let y0 = (rect.y - 1.5).floor().max(0.0) as i32;
+    let y1 = (rect.y + rect.h + 1.5).ceil().min(WIN_H as f32 - 1.0) as i32;
+
+    for y in y0..=y1 {
+        let py = y as f32 + 0.5;
+        let row = (y * WIN_W) as usize;
+        for x in x0..=x1 {
+            let px = x as f32 + 0.5;
+            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, radius);
+            if d < 0.8 {
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                blend_px(&mut buf[row + x as usize], th.bg[0] - 0.012, th.bg[1] - 0.012, th.bg[2] - 0.012, cov);
+
+                // Inner dark shadow on top-left interior
+                let dd = -sd_rounded_rect(px - off, py - off, cx, cy, hw, hh, radius);
+                if dd < blur {
+                    let s = (1.0 - dd.max(0.0) / blur).clamp(0.0, 1.0);
+                    blend_px(&mut buf[row + x as usize], th.shadow_dark[0], th.shadow_dark[1], th.shadow_dark[2], s * s * th.shadow_alpha * 0.85 * cov);
+                }
+                // Inner light bounce on bottom-right interior
+                let dl = -sd_rounded_rect(px + off, py + off, cx, cy, hw, hh, radius);
+                if dl < blur {
+                    let s = (1.0 - dl.max(0.0) / blur).clamp(0.0, 1.0);
+                    blend_px(&mut buf[row + x as usize], th.shadow_light[0], th.shadow_light[1], th.shadow_light[2], s * s * th.light_alpha * 0.72 * cov);
+                }
+            }
+        }
+    }
 }
 
-fn slider_hit_rect(def: &SliderDef) -> RectF {
-    RectF { x: PANEL_X + 350.0, y: PANEL_Y + def.y - 2.0, w: 276.0, h: 26.0 }
+fn neu_knob(buf: &mut [u32], cx: f32, cy: f32, r: f32, th: &Theme) {
+    let rect = RectF { x: cx - r, y: cy - r, w: r * 2.0, h: r * 2.0 };
+    neu_raised(buf, rect, r, 2.2, 4.5, th);
+}
+
+// ============================================================ Layout geometry
+
+fn close_btn_center() -> (f32, f32) {
+    (WIN_W as f32 - 34.0, 32.0)
+}
+
+fn theme_btn_rect() -> RectF {
+    RectF { x: WIN_W as f32 - 142.0, y: 18.0, w: 84.0, h: 28.0 }
+}
+
+fn preset_rect(idx: usize) -> RectF {
+    let bx = 24.0;
+    let gap = 14.0;
+    let w = (WIN_W as f32 - 48.0 - gap * 2.0) / 3.0;
+    RectF { x: bx + idx as f32 * (w + gap), y: 74.0, w, h: 34.0 }
+}
+
+fn slider_track_rect(idx: usize) -> RectF {
+    RectF { x: 162.0, y: SLIDERS[idx].y + 8.0, w: 196.0, h: 8.0 }
+}
+
+fn slider_hit_rect(idx: usize) -> RectF {
+    RectF { x: 152.0, y: SLIDERS[idx].y - 3.0, w: 216.0, h: 28.0 }
 }
 
 fn fps_rect(idx: usize) -> RectF {
-    let bx = PANEL_X + 360.0;
-    let gap = 8.0;
-    let w = (316.0 - gap * 4.0) / 5.0;
-    RectF { x: bx + idx as f32 * (w + gap), y: PANEL_Y + 318.0, w, h: 26.0 }
-}
-
-fn toggle_row(local_idx: usize) -> RectF {
-    RectF { x: PANEL_X + 360.0, y: PANEL_Y + 360.0 + local_idx as f32 * 34.0, w: 316.0, h: 26.0 }
-}
-
-fn toggle_switch_rect(local_idx: usize) -> RectF {
-    let row = toggle_row(local_idx);
-    RectF { x: row.x + row.w - 36.0, y: row.y + 4.0, w: 36.0, h: 18.0 }
-}
-
-fn palette_rect(idx: usize) -> RectF {
-    let bx = PANEL_X + 360.0;
+    let bx = 104.0;
     let gap = 10.0;
-    let w = (316.0 - gap * 4.0) / 5.0;
-    RectF { x: bx + idx as f32 * (w + gap), y: PANEL_Y + 232.0, w, h: 30.0 }
+    let w = (WIN_W as f32 - 128.0 - gap * 4.0) / 5.0;
+    RectF { x: bx + idx as f32 * (w + gap), y: 422.0, w, h: 30.0 }
+}
+
+fn toggle_switch_rect(idx: usize) -> RectF {
+    let col = (idx % 2) as f32;
+    let row = (idx / 2) as f32;
+    RectF { x: 156.0 + col * 204.0, y: 472.0 + row * 38.0, w: 42.0, h: 22.0 }
+}
+
+fn toggle_hit_rect(idx: usize) -> RectF {
+    let col = (idx % 2) as f32;
+    let row = (idx / 2) as f32;
+    RectF { x: 24.0 + col * 204.0, y: 468.0 + row * 38.0, w: 184.0, h: 30.0 }
+}
+
+fn palette_dot_center(idx: usize) -> (f32, f32) {
+    (176.0 + idx as f32 * 48.0, 566.0)
 }
 
 fn save_btn_rect() -> RectF {
-    RectF { x: PANEL_X + PANEL_W - 142.0, y: PANEL_Y + PANEL_H - 50.0, w: 102.0, h: 28.0 }
+    RectF { x: WIN_W as f32 - 156.0, y: 604.0, w: 132.0, h: 34.0 }
 }
 fn reset_btn_rect() -> RectF {
-    RectF { x: PANEL_X + PANEL_W - 220.0, y: PANEL_Y + PANEL_H - 50.0, w: 68.0, h: 28.0 }
+    RectF { x: WIN_W as f32 - 246.0, y: 604.0, w: 78.0, h: 34.0 }
 }
 fn file_btn_rect() -> RectF {
-    RectF { x: PANEL_X + PANEL_W - 294.0, y: PANEL_Y + PANEL_H - 50.0, w: 64.0, h: 28.0 }
+    RectF { x: WIN_W as f32 - 332.0, y: 604.0, w: 74.0, h: 34.0 }
 }
 
 fn slider_value(cfg: &Config, idx: usize) -> f32 {
@@ -713,12 +493,8 @@ fn slider_label(cfg: &Config, idx: usize) -> String {
 }
 
 fn set_slider_value(cfg: &mut Config, idx: usize, norm: f32) {
-    let all = [
-        (0.0, 1000.0), (200.0, 20000.0), (0.3, 2.5), (4.0, 80.0),
-        (-150.0, 150.0), (0.0, 150.0), (0.0, 2.5), (-1.0, 1.0),
-    ];
-    let (min, max) = all[idx];
-    let v = min + norm.clamp(0.0, 1.0) * (max - min);
+    let s = &SLIDERS[idx];
+    let v = s.min + norm.clamp(0.0, 1.0) * (s.max - s.min);
     match idx {
         0 => cfg.rate = v.round(),
         1 => cfg.max_particles = ((v / 100.0).round() * 100.0).clamp(200.0, 20000.0) as usize,
@@ -728,14 +504,6 @@ fn set_slider_value(cfg: &mut Config, idx: usize, norm: f32) {
         5 => cfg.gust = v.round(),
         6 => cfg.drift = (v * 20.0).round() / 20.0,
         _ => cfg.tint_warmth = (v * 20.0).round() / 20.0,
-    }
-}
-
-fn tab_toggles(tab: Tab) -> [(usize, &'static str); 2] {
-    match tab {
-        Tab::Snow => [(0, "Снег внутри окон"), (1, "На нижней панели задач")],
-        Tab::Physics => [(2, "Сосульки на краях окон"), (3, "Реакция на курсор")],
-        Tab::Look => [(0, "Снег внутри окон"), (2, "Сосульки на краях окон")],
     }
 }
 
@@ -765,49 +533,28 @@ fn is_active_palette(cfg: &Config, idx: usize) -> bool {
         && (cfg.shadow[0] - p.shadow[0]).abs() < 0.02
 }
 
-fn hit_test(tab: Tab, mx: f32, my: f32) -> Hit {
-    let dots = [Hit::Close, Hit::Minimize, Hit::Zoom];
-    for (i, &h) in dots.iter().enumerate() {
-        let (cx, cy) = traffic_center(i);
-        let dx = mx - cx;
-        let dy = my - cy;
-        if dx * dx + dy * dy <= 9.0 * 9.0 {
-            return h;
-        }
+fn hit_test(mx: f32, my: f32) -> Hit {
+    let (ccx, ccy) = close_btn_center();
+    if (mx - ccx).powi(2) + (my - ccy).powi(2) <= 16.0 * 16.0 {
+        return Hit::Close;
     }
+    if theme_btn_rect().contains(mx, my) { return Hit::ThemeToggle; }
     for i in 0..3 {
-        if tab_rect(i).contains(mx, my) {
-            return Hit::Tab(i);
-        }
-        if preset_rect(i).contains(mx, my) {
-            return Hit::Preset(i);
-        }
+        if preset_rect(i).contains(mx, my) { return Hit::Preset(i); }
     }
-    for def in active_sliders(tab) {
-        if slider_hit_rect(def).contains(mx, my) {
-            return Hit::Slider(def.idx);
-        }
+    for i in 0..SLIDERS.len() {
+        if slider_hit_rect(i).contains(mx, my) { return Hit::Slider(i); }
     }
-    if tab == Tab::Snow {
-        for i in 0..FPS_OPTIONS.len() {
-            if fps_rect(i).contains(mx, my) {
-                return Hit::Fps(i);
-            }
-        }
+    for i in 0..FPS_OPTIONS.len() {
+        if fps_rect(i).contains(mx, my) { return Hit::Fps(i); }
     }
-    if tab == Tab::Look {
-        for i in 0..PALETTES.len() {
-            if palette_rect(i).contains(mx, my) {
-                return Hit::Palette(i);
-            }
-        }
+    for i in 0..4 {
+        if toggle_hit_rect(i).contains(mx, my) { return Hit::Toggle(i); }
     }
-    if tab != Tab::Look {
-        let ts = tab_toggles(tab);
-        for (li, &(tidx, _)) in ts.iter().enumerate() {
-            if toggle_row(li).contains(mx, my) {
-                return Hit::Toggle(tidx);
-            }
+    for i in 0..PALETTES.len() {
+        let (px, py) = palette_dot_center(i);
+        if (mx - px).powi(2) + (my - py).powi(2) <= 16.0 * 16.0 {
+            return Hit::Palette(i);
         }
     }
     if save_btn_rect().contains(mx, my) { return Hit::Save; }
@@ -819,7 +566,7 @@ fn hit_test(tab: Tab, mx: f32, my: f32) -> Hit {
 // ============================================================ Crisp GDI alpha text
 
 fn draw_text(
-    st: &mut GlassUi,
+    st: &mut NeuUi,
     text: &str,
     rect: RectF,
     font: win32::HGDIOBJ,
@@ -862,335 +609,204 @@ fn draw_text(
             if dx < 0 || dx >= WIN_W { continue; }
             let lum = ((txt_slice[srow + x as usize] >> 8) & 0xFF) as f32 / 255.0;
             if lum > 0.01 {
-                blend_premul(&mut st.buf[drow + dx as usize], col[0], col[1], col[2], lum * alpha);
+                blend_px(&mut st.buf[drow + dx as usize], col[0], col[1], col[2], lum * alpha);
             }
         }
     }
 }
 
-fn draw_badge(st: &mut GlassUi, text: &str, x: f32, y: f32, w: f32) {
-    let r = RectF { x, y, w, h: 20.0 };
-    stroke_rrect(&mut st.buf, r, 4.0, 1.0, [1.0, 1.0, 1.0], 0.45);
-    let f = st.font_badge;
-    draw_text(st, text, r, f, TEXT_BRIGHT, 0.92, win32::DT_CENTER);
+fn sync_dwm_theme(hwnd: win32::HWND, dark: bool) {
+    unsafe {
+        let d: i32 = if dark { 1 } else { 0 };
+        win32::DwmSetWindowAttribute(
+            hwnd,
+            win32::DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &d as *const _ as *const c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
 }
 
-// ============================================================ Full Smoked Glass Render
+// ============================================================ Full Neumorphism render
 
-fn render(st: &mut GlassUi) {
+fn render(st: &mut NeuUi) {
     if st.bits.is_null() { return; }
     let total = (WIN_W * WIN_H) as usize;
     if st.buf.len() != total {
         st.buf = vec![0; total];
+    }
+
+    let dark = st.cfg.dark_theme;
+    let th = if dark { THEME_DARK } else { THEME_LIGHT };
+    let bg_u32 = pack_rgb(th.bg);
+    st.buf.fill(bg_u32);
+
+    // Header: Theme switch pill (raised) + Close circle button (raised/pressed on hover)
+    let tb = theme_btn_rect();
+    neu_raised(&mut st.buf, tb, 14.0, 2.8, 5.5, &th);
+    // Tiny moon/sun geometric icon
+    let ix = tb.x + 17.0;
+    let iy = tb.y + tb.h * 0.5;
+    if dark {
+        fill_circle(&mut st.buf, ix, iy, 5.2, th.text_pri, 0.90);
+        fill_circle(&mut st.buf, ix + 2.2, iy - 1.6, 4.4, th.bg, 1.0);
     } else {
-        st.buf.fill(0);
+        fill_circle(&mut st.buf, ix, iy, 4.0, th.text_pri, 0.90);
+        stroke_circle(&mut st.buf, ix, iy, 6.4, 1.1, th.text_pri, 0.45);
     }
 
-    let cx = PANEL_X + PANEL_W * 0.5;
-    let cy = PANEL_Y + PANEL_H * 0.5;
-    let hw = PANEL_W * 0.5;
-    let hh = PANEL_H * 0.5;
-
-    // Pass 1: Protruding 3D liquid-chrome rings/spheres outside panel + diffused shadow + smoked glass panel
-    for y in 0..WIN_H {
-        let py = y as f32 + 0.5;
-        let row = (y * WIN_W) as usize;
-        let vy_panel = ((py - PANEL_Y) / PANEL_H).clamp(0.0, 1.0);
-        for x in 0..WIN_W {
-            let px = x as f32 + 0.5;
-            let idx = row + x as usize;
-            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, PANEL_R);
-
-            // Protruding liquid chrome behind/outside panel edges
-            let chr = st.chrome_outside[idx];
-            if chr[3] > 0.005 {
-                blend_premul(&mut st.buf[idx], chr[0], chr[1], chr[2], chr[3]);
-            }
-
-            // Soft diffused outer shadow under glass window
-            if d > -0.5 {
-                let sd = sd_rounded_rect(px, py - 8.0, cx, cy, hw, hh, PANEL_R);
-                if sd >= 0.0 && sd < 28.0 {
-                    let sh = 1.0 - sd / 28.0;
-                    blend_premul(&mut st.buf[idx], 0.02, 0.02, 0.02, sh * sh * 0.52);
-                }
-            }
-
-            // Main rounded smoked-graphite glass panel (border-radius: 20px)
-            if d < 0.8 {
-                let cov = (0.5 - d).clamp(0.0, 1.0);
-                // Blurred chrome + #111111-#161616 backdrop (already saturate 115%)
-                let bp = st.panel_blurred_rgb[idx];
-                // Smoked graphite overlay rgba(24, 24, 26, 0.58)
-                let mut r = lerp(bp[0], GLASS_TINT[0], GLASS_ALPHA);
-                let mut g = lerp(bp[1], GLASS_TINT[1], GLASS_ALPHA);
-                let mut b = lerp(bp[2], GLASS_TINT[2], GLASS_ALPHA);
-
-                // Subtle top specular highlight on glass surface
-                let spec = if vy_panel < 0.16 {
-                    let t = 1.0 - vy_panel / 0.16;
-                    t * t * 0.045
-                } else {
-                    0.0
-                };
-                // Fine matte frosted noise grain (opacity ~0.055)
-                let gn = st.grain[idx] * GRAIN_OPACITY;
-                r = (r + spec + gn).clamp(0.0, 1.0);
-                g = (g + spec + gn).clamp(0.0, 1.0);
-                b = (b + spec + gn).clamp(0.0, 1.0);
-
-                // Panel opacity slightly translucent so real desktop subtly breathes through edges
-                blend_premul(&mut st.buf[idx], r, g, b, 0.94 * cov);
-
-                // Crisp 1px outer rim rgba(255, 255, 255, 0.24) + brighter top edge specular
-                let rim = (1.0 - (d + 0.65).abs() / 0.65).clamp(0.0, 1.0);
-                if rim > 0.01 {
-                    let top_boost = if vy_panel < 0.08 { 0.18 * (1.0 - vy_panel / 0.08) } else { 0.0 };
-                    blend_premul(&mut st.buf[idx], 1.0, 1.0, 1.0, rim * (0.24 + top_boost) * cov);
-                }
-            }
-        }
+    let (ccx, ccy) = close_btn_center();
+    let close_rect = RectF { x: ccx - 14.0, y: ccy - 14.0, w: 28.0, h: 28.0 };
+    if st.hover == Hit::Close {
+        neu_inset(&mut st.buf, close_rect, 14.0, 2.2, 4.5, &th);
+    } else {
+        neu_raised(&mut st.buf, close_rect, 14.0, 2.8, 5.5, &th);
     }
+    draw_line_aa(&mut st.buf, ccx - 4.0, ccy - 4.0, ccx + 4.0, ccy + 4.0, 1.5, th.text_sec, 0.95);
+    draw_line_aa(&mut st.buf, ccx + 4.0, ccy - 4.0, ccx - 4.0, ccy + 4.0, 1.5, th.text_sec, 0.95);
 
-    // Header separator line: 1px rgba(255, 255, 255, 0.14)
-    draw_hline(&mut st.buf, PANEL_X + 1.0, PANEL_X + PANEL_W - 1.0, PANEL_Y + HEADER_H, [1.0, 1.0, 1.0], 0.14);
+    // Subtle hairline under header
+    let div_col = if dark { [1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0] };
+    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 60.0, div_col, th.divider);
 
-    // Three glossy macOS traffic lights (#ff5f56, #ffbd2e, #27c93f)
-    let dot_cols = [DOT_RED, DOT_YELLOW, DOT_GREEN];
-    let dot_hits = [Hit::Close, Hit::Minimize, Hit::Zoom];
-    for i in 0..3 {
-        let (dx, dy) = traffic_center(i);
-        fill_circle(&mut st.buf, dx, dy, 6.2, dot_cols[i], 0.98);
-        // Glossy top specular dot
-        fill_circle(&mut st.buf, dx - 1.6, dy - 1.8, 2.2, [1.0, 1.0, 1.0], 0.36);
-        if st.hover == dot_hits[i] && i == 0 {
-            draw_line_aa(&mut st.buf, dx - 2.4, dy - 2.4, dx + 2.4, dy + 2.4, 1.2, [0.32, 0.04, 0.04], 0.9);
-            draw_line_aa(&mut st.buf, dx + 2.4, dy - 2.4, dx - 2.4, dy + 2.4, 1.2, [0.32, 0.04, 0.04], 0.9);
-        }
-    }
-
-    // Top-right monochrome navigation tabs
-    for i in 0..3 {
-        let r = tab_rect(i);
-        let active = st.tab as usize == i;
-        if active {
-            draw_hline(&mut st.buf, r.x + 12.0, r.x + r.w - 12.0, r.y + r.h - 1.0, TEXT_BRIGHT, 0.65);
-        }
-    }
-
-    // Outlined 4px-radius badges (RUST, v0.3.6, live FPS)
-    draw_badge(st, "RUST", PANEL_X + 42.0, PANEL_Y + 286.0, 44.0);
-    draw_badge(st, "v0.3.6", PANEL_X + 94.0, PANEL_Y + 286.0, 50.0);
-    let fps_badge = format!("{} FPS", st.cfg.fps);
-    draw_badge(st, &fps_badge, PANEL_X + 152.0, PANEL_Y + 286.0, 58.0);
-
-    // Preset pills (strictly monochrome)
+    // Presets (raised inactive, inset pressed active!)
     for i in 0..3 {
         let r = preset_rect(i);
-        let active = st.active_preset == Some(i);
-        let hov = st.hover == Hit::Preset(i);
-        if active {
-            stroke_rrect(&mut st.buf, r, 4.0, 1.0, [1.0, 1.0, 1.0], 0.45);
-            fill_rrect(&mut st.buf, r, 4.0, [1.0, 1.0, 1.0], 0.10);
-        } else if hov {
-            stroke_rrect(&mut st.buf, r, 4.0, 1.0, [1.0, 1.0, 1.0], 0.22);
+        if st.active_preset == Some(i) {
+            neu_inset(&mut st.buf, r, 11.0, 2.6, 5.5, &th);
+        } else {
+            neu_raised(&mut st.buf, r, 11.0, 3.2, 6.5, &th);
         }
     }
 
-    // Subtle vertical divider between left display column & right controls column
-    for y in (PANEL_Y as i32 + 78)..(PANEL_Y as i32 + 408) {
-        let idx = (y * WIN_W) as usize + (PANEL_X + 332.0) as usize;
-        blend_premul(&mut st.buf[idx], 1.0, 1.0, 1.0, 0.08);
-    }
-
-    // Active tab controls
-    let tab = st.tab;
-    for def in active_sliders(tab) {
-        let tr = slider_track_rect(def);
-        let norm = ((slider_value(&st.cfg, def.idx) - def.min) / (def.max - def.min)).clamp(0.0, 1.0);
+    // Sliders (recessed inset track + smooth accent fill + raised circular knob)
+    for i in 0..SLIDERS.len() {
+        let tr = slider_track_rect(i);
+        let s = &SLIDERS[i];
+        let norm = ((slider_value(&st.cfg, i) - s.min) / (s.max - s.min)).clamp(0.0, 1.0);
         let knob_x = tr.x + norm * tr.w;
         let knob_y = tr.y + tr.h * 0.5;
-        let active = st.dragging_slider == Some(def.idx) || st.hover == Hit::Slider(def.idx);
+        let active = st.dragging_slider == Some(i) || st.hover == Hit::Slider(i);
 
-        fill_rrect(&mut st.buf, tr, 1.0, [1.0, 1.0, 1.0], 0.18);
-        if norm > 0.005 {
-            let fill = RectF { x: tr.x, y: tr.y, w: (norm * tr.w).max(2.0), h: tr.h };
-            fill_rrect(&mut st.buf, fill, 1.0, TEXT_BRIGHT, 0.90);
+        neu_inset(&mut st.buf, tr, 4.0, 1.6, 3.5, &th);
+        if norm > 0.01 {
+            let fill = RectF { x: tr.x + 1.0, y: tr.y + 1.5, w: (norm * (tr.w - 2.0)).max(5.0), h: tr.h - 3.0 };
+            fill_rrect(&mut st.buf, fill, 2.5, th.accent, 0.92);
         }
-        fill_circle(&mut st.buf, knob_x, knob_y, if active { 6.6 } else { 5.6 }, TEXT_BRIGHT, 0.98);
+        neu_knob(&mut st.buf, knob_x, knob_y, if active { 9.5 } else { 8.5 }, &th);
+        fill_circle(&mut st.buf, knob_x, knob_y, 2.8, th.accent, if active { 1.0 } else { 0.80 });
     }
 
-    if tab == Tab::Snow {
-        for i in 0..FPS_OPTIONS.len() {
-            let r = fps_rect(i);
-            let active = st.cfg.fps == FPS_OPTIONS[i];
-            let hov = st.hover == Hit::Fps(i);
-            if active {
-                fill_rrect(&mut st.buf, r, 4.0, [1.0, 1.0, 1.0], 0.12);
-                stroke_rrect(&mut st.buf, r, 4.0, 1.0, [1.0, 1.0, 1.0], 0.45);
-            } else {
-                stroke_rrect(&mut st.buf, r, 4.0, 1.0, [1.0, 1.0, 1.0], if hov { 0.28 } else { 0.12 });
-            }
-        }
-    }
+    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 408.0, div_col, th.divider);
 
-    if tab == Tab::Look {
-        for i in 0..PALETTES.len() {
-            let r = palette_rect(i);
-            let p = &PALETTES[i];
-            let active = is_active_palette(&st.cfg, i);
-            let hov = st.hover == Hit::Palette(i);
-            // Split swatch: top / shadow
-            let left = RectF { x: r.x, y: r.y, w: r.w * 0.5, h: r.h };
-            let right = RectF { x: r.x + r.w * 0.5, y: r.y, w: r.w * 0.5, h: r.h };
-            fill_rrect(&mut st.buf, r, 4.0, p.mid, 0.95);
-            fill_rrect(&mut st.buf, left, 4.0, p.top, 0.95);
-            fill_rrect(&mut st.buf, right, 4.0, p.shadow, 0.95);
-            stroke_rrect(
-                &mut st.buf,
-                r,
-                4.0,
-                if active { 1.6 } else { 1.0 },
-                [1.0, 1.0, 1.0],
-                if active { 0.95 } else if hov { 0.55 } else { 0.24 },
-            );
-        }
-        // Outlined HEX readout badges
-        draw_badge(st, &format_hex(st.cfg.top), PANEL_X + 360.0, PANEL_Y + 292.0, 76.0);
-        draw_badge(st, &format_hex(st.cfg.mid), PANEL_X + 446.0, PANEL_Y + 292.0, 76.0);
-        draw_badge(st, &format_hex(st.cfg.shadow), PANEL_X + 532.0, PANEL_Y + 292.0, 76.0);
-    } else {
-        let ts = tab_toggles(tab);
-        for (li, &(tidx, _)) in ts.iter().enumerate() {
-            let sw = toggle_switch_rect(li);
-            let on = toggle_value(&st.cfg, tidx);
-            if on {
-                fill_rrect(&mut st.buf, sw, 9.0, TEXT_BRIGHT, 0.90);
-            } else {
-                fill_rrect(&mut st.buf, sw, 9.0, [1.0, 1.0, 1.0], 0.08);
-                stroke_rrect(&mut st.buf, sw, 9.0, 1.0, [1.0, 1.0, 1.0], 0.28);
-            }
-            let kx = if on { sw.x + sw.w - 9.0 } else { sw.x + 9.0 };
-            let ky = sw.y + sw.h * 0.5;
-            fill_circle(&mut st.buf, kx, ky, 6.2, if on { TEXT_ON_LIGHT } else { TEXT_BRIGHT }, 0.96);
+    // FPS buttons (raised / inset)
+    for i in 0..FPS_OPTIONS.len() {
+        let r = fps_rect(i);
+        if st.cfg.fps == FPS_OPTIONS[i] {
+            neu_inset(&mut st.buf, r, 9.0, 2.2, 4.5, &th);
+        } else {
+            neu_raised(&mut st.buf, r, 9.0, 2.6, 5.2, &th);
         }
     }
 
-    // Bottom hairline + action buttons
-    draw_hline(&mut st.buf, PANEL_X + 40.0, PANEL_X + PANEL_W - 40.0, PANEL_Y + PANEL_H - 62.0, [1.0, 1.0, 1.0], 0.10);
+    // Toggle switches (inset pill track + raised sliding knob)
+    for i in 0..4 {
+        let sw = toggle_switch_rect(i);
+        let on = toggle_value(&st.cfg, i);
+        neu_inset(&mut st.buf, sw, 11.0, 2.0, 4.0, &th);
+        if on {
+            let inner = RectF { x: sw.x + 2.0, y: sw.y + 2.0, w: sw.w - 4.0, h: sw.h - 4.0 };
+            fill_rrect(&mut st.buf, inner, 9.0, th.accent, 0.25);
+        }
+        let kx = if on { sw.x + sw.w - 11.0 } else { sw.x + 11.0 };
+        let ky = sw.y + sw.h * 0.5;
+        neu_knob(&mut st.buf, kx, ky, 8.2, &th);
+        fill_circle(&mut st.buf, kx, ky, 2.8, if on { th.accent } else { th.text_sec }, 0.90);
+    }
 
+    // Palette dots inside tactile neumorphic rings
+    for i in 0..PALETTES.len() {
+        let (px, py) = palette_dot_center(i);
+        let p = &PALETTES[i];
+        let active = is_active_palette(&st.cfg, i);
+        let outer = RectF { x: px - 14.0, y: py - 14.0, w: 28.0, h: 28.0 };
+        if active {
+            neu_inset(&mut st.buf, outer, 14.0, 2.2, 4.5, &th);
+            stroke_circle(&mut st.buf, px, py, 10.6, 1.5, th.accent, 0.92);
+        } else {
+            neu_raised(&mut st.buf, outer, 14.0, 2.6, 5.2, &th);
+        }
+        fill_circle(&mut st.buf, px, py, 7.6, p.top, 0.98);
+        fill_circle(&mut st.buf, px + 1.5, py + 1.5, 4.6, p.shadow, 0.78);
+    }
+
+    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 592.0, div_col, th.divider);
+
+    // Bottom action buttons
     let sb = save_btn_rect();
-    fill_rrect(&mut st.buf, sb, 4.0, TEXT_BRIGHT, if st.hover == Hit::Save { 1.0 } else { 0.90 });
+    neu_raised(&mut st.buf, sb, 12.0, 3.0, 6.0, &th);
+    fill_rrect(&mut st.buf, RectF { x: sb.x + 1.0, y: sb.y + 1.0, w: sb.w - 2.0, h: sb.h - 2.0 }, 11.0, th.accent, if st.hover == Hit::Save { 1.0 } else { 0.90 });
 
     let rb = reset_btn_rect();
-    stroke_rrect(&mut st.buf, rb, 4.0, 1.0, [1.0, 1.0, 1.0], if st.hover == Hit::Reset { 0.45 } else { 0.20 });
+    if st.hover == Hit::Reset {
+        neu_inset(&mut st.buf, rb, 12.0, 2.2, 4.5, &th);
+    } else {
+        neu_raised(&mut st.buf, rb, 12.0, 2.8, 5.5, &th);
+    }
 
     let fb = file_btn_rect();
-    stroke_rrect(&mut st.buf, fb, 4.0, 1.0, [1.0, 1.0, 1.0], if st.hover == Hit::OpenFile { 0.45 } else { 0.20 });
+    if st.hover == Hit::OpenFile {
+        neu_inset(&mut st.buf, fb, 12.0, 2.2, 4.5, &th);
+    } else {
+        neu_raised(&mut st.buf, fb, 12.0, 2.8, 5.5, &th);
+    }
 
-    // ============================================================ Typography Pass
-    let f_disp = st.font_display;
-    let f_dsub = st.font_display_sub;
-    let f_hdr = st.font_header;
-    let f_nav = st.font_nav;
+    // Text pass
+    let f_title = st.font_title;
+    let f_sub = st.font_sub;
     let f_reg = st.font_reg;
     let f_semi = st.font_semi;
-    let f_badge = st.font_badge;
+    let f_small = st.font_small;
 
-    // Centered muted title bar address
-    draw_text(st, "winsnowfall.conf", RectF { x: PANEL_X, y: PANEL_Y, w: PANEL_W, h: HEADER_H }, f_hdr, TEXT_MUTED, 0.88, win32::DT_CENTER);
+    draw_text(st, "Winsnowfall", RectF { x: 24.0, y: 12.0, w: 180.0, h: 24.0 }, f_title, th.text_pri, 0.96, win32::DT_LEFT);
+    draw_text(st, "v0.3.2 · Настройки", RectF { x: 24.0, y: 34.0, w: 180.0, h: 16.0 }, f_sub, th.text_sec, 0.88, win32::DT_LEFT);
+    draw_text(st, if dark { "Тёмная" } else { "Светлая" }, RectF { x: tb.x + 25.0, y: tb.y, w: tb.w - 29.0, h: tb.h }, f_small, th.text_pri, 0.92, win32::DT_CENTER);
 
-    // Top-right monochrome navigation links
-    for (i, name) in ["СНЕГ", "ФИЗИКА", "ВИД"].iter().enumerate() {
-        let active = st.tab as usize == i;
-        let hov = st.hover == Hit::Tab(i);
-        draw_text(
-            st,
-            name,
-            tab_rect(i),
-            f_nav,
-            if active || hov { TEXT_BRIGHT } else { TEXT_MUTED },
-            if active { 0.98 } else if hov { 0.90 } else { 0.80 },
-            win32::DT_CENTER,
-        );
-    }
-
-    // Left editorial display heading (#8e8e93 large muted + #f2f2f2 crisp subtitle)
-    draw_text(st, "Smoke", RectF { x: PANEL_X + 42.0, y: PANEL_Y + 96.0, w: 260.0, h: 46.0 }, f_disp, TEXT_MUTED, 0.92, win32::DT_LEFT);
-    draw_text(st, "Glass.", RectF { x: PANEL_X + 42.0, y: PANEL_Y + 138.0, w: 260.0, h: 46.0 }, f_disp, TEXT_MUTED, 0.92, win32::DT_LEFT);
-    draw_text(st, "winsnowfall.", RectF { x: PANEL_X + 44.0, y: PANEL_Y + 206.0, w: 260.0, h: 36.0 }, f_dsub, TEXT_BRIGHT, 0.95, win32::DT_LEFT);
-
-    draw_text(st, "Пресет", RectF { x: PANEL_X + 42.0, y: PANEL_Y + 312.0, w: 120.0, h: 16.0 }, f_badge, TEXT_MUTED, 0.85, win32::DT_LEFT);
-    for (i, name) in ["ЛЁГКИЙ", "СРЕДНИЙ", "МЕТЕЛЬ"].iter().enumerate() {
+    for (i, name) in ["Лёгкий", "Средний", "Метель"].iter().enumerate() {
         let active = st.active_preset == Some(i);
-        draw_text(st, name, preset_rect(i), f_badge, if active { TEXT_BRIGHT } else { TEXT_MUTED }, 0.92, win32::DT_CENTER);
+        draw_text(st, name, preset_rect(i), if active { f_semi } else { f_reg }, if active { th.accent } else { th.text_sec }, 0.96, win32::DT_CENTER);
     }
 
-    draw_text(st, "Настройки применяются на лету", RectF { x: PANEL_X + 42.0, y: PANEL_Y + 372.0, w: 260.0, h: 18.0 }, f_badge, TEXT_MUTED, 0.78, win32::DT_LEFT);
-
-    // Right column labels
-    let section_title = match tab {
-        Tab::Snow => "СНЕГ И ЧАСТОТА",
-        Tab::Physics => "ФИЗИКА И ВЕТЕР",
-        Tab::Look => "СВЕТ И ПАЛИТРА",
-    };
-    draw_text(st, section_title, RectF { x: PANEL_X + 360.0, y: PANEL_Y + 136.0, w: 260.0, h: 20.0 }, f_nav, TEXT_BRIGHT, 0.92, win32::DT_LEFT);
-
-    for def in active_sliders(tab) {
-        draw_text(st, def.label, RectF { x: PANEL_X + 360.0, y: PANEL_Y + def.y - 12.0, w: 200.0, h: 20.0 }, f_reg, TEXT_MUTED, 0.92, win32::DT_LEFT);
-        let v_str = slider_label(&st.cfg, def.idx);
-        draw_text(st, &v_str, RectF { x: PANEL_X + 616.0, y: PANEL_Y + def.y - 12.0, w: 60.0, h: 20.0 }, f_semi, TEXT_BRIGHT, 0.96, win32::DT_RIGHT);
+    for (i, s) in SLIDERS.iter().enumerate() {
+        draw_text(st, s.label, RectF { x: 24.0, y: s.y, w: 132.0, h: 24.0 }, f_reg, th.text_pri, 0.90, win32::DT_LEFT);
+        let val_str = slider_label(&st.cfg, i);
+        draw_text(st, &val_str, RectF { x: 364.0, y: s.y, w: 52.0, h: 24.0 }, f_semi, th.text_sec, 0.96, win32::DT_RIGHT);
     }
 
-    if tab == Tab::Snow {
-        draw_text(st, "Частота кадров", RectF { x: PANEL_X + 360.0, y: PANEL_Y + 296.0, w: 200.0, h: 18.0 }, f_reg, TEXT_MUTED, 0.92, win32::DT_LEFT);
-        for (i, f) in FPS_OPTIONS.iter().enumerate() {
-            let active = st.cfg.fps == *f;
-            draw_text(st, &format!("{}", f), fps_rect(i), f_badge, if active { TEXT_BRIGHT } else { TEXT_MUTED }, 0.95, win32::DT_CENTER);
-        }
+    draw_text(st, "FPS", RectF { x: 24.0, y: 422.0, w: 72.0, h: 30.0 }, f_semi, th.text_pri, 0.90, win32::DT_LEFT);
+    for (i, f) in FPS_OPTIONS.iter().enumerate() {
+        let active = st.cfg.fps == *f;
+        draw_text(st, &format!("{}", f), fps_rect(i), if active { f_semi } else { f_small }, if active { th.accent } else { th.text_sec }, 0.96, win32::DT_CENTER);
     }
 
-    if tab == Tab::Look {
-        draw_text(st, "Цветовая палитра", RectF { x: PANEL_X + 360.0, y: PANEL_Y + 208.0, w: 200.0, h: 18.0 }, f_reg, TEXT_MUTED, 0.92, win32::DT_LEFT);
-        draw_text(st, "HEX-значения", RectF { x: PANEL_X + 360.0, y: PANEL_Y + 269.0, w: 200.0, h: 18.0 }, f_badge, TEXT_MUTED, 0.85, win32::DT_LEFT);
-    } else {
-        let ts = tab_toggles(tab);
-        for (li, &(_, label)) in ts.iter().enumerate() {
-            let row = toggle_row(li);
-            draw_text(st, label, RectF { x: row.x, y: row.y, w: 240.0, h: row.h }, f_reg, TEXT_BRIGHT, 0.92, win32::DT_LEFT);
-        }
+    for (i, label) in TOGGLE_LABELS.iter().enumerate() {
+        let col = (i % 2) as f32;
+        let row = (i / 2) as f32;
+        draw_text(st, label, RectF { x: 24.0 + col * 204.0, y: 468.0 + row * 38.0, w: 126.0, h: 30.0 }, f_reg, th.text_pri, 0.90, win32::DT_LEFT);
     }
 
-    // Bottom status & buttons
+    draw_text(st, "Палитра", RectF { x: 24.0, y: 551.0, w: 110.0, h: 30.0 }, f_reg, th.text_pri, 0.90, win32::DT_LEFT);
+
     let status_copy = st.status.clone();
-    draw_text(st, &status_copy, RectF { x: PANEL_X + 42.0, y: PANEL_Y + PANEL_H - 50.0, w: 300.0, h: 28.0 }, f_badge, TEXT_MUTED, 0.90, win32::DT_LEFT);
-    draw_text(st, "СОХРАНИТЬ", sb, f_badge, TEXT_ON_LIGHT, 0.98, win32::DT_CENTER);
-    draw_text(st, "СБРОС", rb, f_badge, TEXT_MUTED, 0.92, win32::DT_CENTER);
-    draw_text(st, "ФАЙЛ", fb, f_badge, TEXT_MUTED, 0.92, win32::DT_CENTER);
+    draw_text(st, &status_copy, RectF { x: 24.0, y: 604.0, w: 82.0, h: 34.0 }, f_sub, th.text_sec, 0.88, win32::DT_LEFT);
 
-    // Present layered window with full per-pixel alpha
+    draw_text(st, "Сохранить", sb, f_semi, th.on_accent, 0.98, win32::DT_CENTER);
+    draw_text(st, "Сброс", rb, f_reg, th.text_pri, 0.88, win32::DT_CENTER);
+    draw_text(st, "Файл", fb, f_reg, th.text_pri, 0.88, win32::DT_CENTER);
+
     unsafe {
         std::ptr::copy_nonoverlapping(st.buf.as_ptr(), st.bits, total);
-        let dst = win32::POINT { x: st.win_x, y: st.win_y };
-        let size = win32::SIZE { cx: WIN_W, cy: WIN_H };
-        let src = win32::POINT { x: 0, y: 0 };
-        let blend = win32::BLENDFUNCTION {
-            BlendOp: win32::AC_SRC_OVER,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: win32::AC_SRC_ALPHA,
-        };
-        win32::UpdateLayeredWindow(
-            st.hwnd,
-            std::ptr::null_mut(),
-            &dst,
-            &size,
-            st.mem_dc,
-            &src,
-            0,
-            &blend,
-            win32::ULW_ALPHA,
-        );
+        win32::InvalidateRect(st.hwnd, std::ptr::null(), 0);
     }
 }
 
@@ -1207,6 +823,19 @@ unsafe extern "system" fn settings_wnd_proc(
     lparam: win32::LPARAM,
 ) -> win32::LRESULT {
     match msg {
+        win32::WM_ERASEBKGND => 1,
+        win32::WM_PAINT => {
+            let mut ps = std::mem::zeroed::<win32::PAINTSTRUCT>();
+            let hdc = win32::BeginPaint(hwnd, &mut ps);
+            UI.with(|cell| {
+                let st = cell.borrow();
+                if !st.mem_dc.is_null() {
+                    win32::BitBlt(hdc, 0, 0, WIN_W, WIN_H, st.mem_dc, 0, 0, win32::SRCCOPY);
+                }
+            });
+            win32::EndPaint(hwnd, &ps);
+            0
+        }
         win32::WM_MOUSEMOVE => {
             let (mx, my) = mouse_xy(lparam);
             UI.with(|cell| {
@@ -1220,15 +849,13 @@ unsafe extern "system" fn settings_wnd_proc(
                     return;
                 }
                 if let Some(idx) = st.dragging_slider {
-                    if let Some(def) = active_sliders(st.tab).iter().find(|d| d.idx == idx) {
-                        let tr = slider_track_rect(def);
-                        let norm = ((mx - tr.x) / tr.w).clamp(0.0, 1.0);
-                        set_slider_value(&mut st.cfg, idx, norm);
-                        st.active_preset = None;
-                        st.status = "ИЗМЕНЕНО · НЕ СОХРАНЕНО".to_string();
-                        LIVE_DIRTY.store(true, Ordering::Relaxed);
-                        render(&mut st);
-                    }
+                    let tr = slider_track_rect(idx);
+                    let norm = ((mx - tr.x) / tr.w).clamp(0.0, 1.0);
+                    set_slider_value(&mut st.cfg, idx, norm);
+                    st.active_preset = None;
+                    st.status = "Не сохранено".to_string();
+                    LIVE_DIRTY.store(true, Ordering::Relaxed);
+                    render(&mut st);
                     return;
                 }
                 let mut tme = win32::TRACKMOUSEEVENT {
@@ -1238,7 +865,7 @@ unsafe extern "system" fn settings_wnd_proc(
                     dwHoverTime: 0,
                 };
                 win32::TrackMouseEvent(&mut tme);
-                let new_hover = hit_test(st.tab, mx, my);
+                let new_hover = hit_test(mx, my);
                 if new_hover != st.hover {
                     st.hover = new_hover;
                     let cur = if new_hover == Hit::None { win32::IDC_ARROW } else { win32::IDC_HAND };
@@ -1262,53 +889,46 @@ unsafe extern "system" fn settings_wnd_proc(
             let (mx, my) = mouse_xy(lparam);
             UI.with(|cell| {
                 let mut st = cell.borrow_mut();
-                match hit_test(st.tab, mx, my) {
-                    Hit::Close | Hit::Minimize => {
+                match hit_test(mx, my) {
+                    Hit::Close => {
                         st.visible = false;
                         win32::ShowWindow(hwnd, win32::SW_HIDE);
                     }
-                    Hit::Zoom => {
-                        st.tab = match st.tab {
-                            Tab::Snow => Tab::Physics,
-                            Tab::Physics => Tab::Look,
-                            Tab::Look => Tab::Snow,
-                        };
-                        render(&mut st);
-                    }
-                    Hit::Tab(i) => {
-                        st.tab = match i { 0 => Tab::Snow, 1 => Tab::Physics, _ => Tab::Look };
+                    Hit::ThemeToggle => {
+                        st.cfg.dark_theme = !st.cfg.dark_theme;
+                        sync_dwm_theme(hwnd, st.cfg.dark_theme);
+                        st.status = if st.cfg.dark_theme { "Тёмная тема" } else { "Светлая тема" }.to_string();
+                        LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
                     Hit::Preset(i) => {
                         let name = match i { 0 => "light", 1 => "medium", _ => "blizzard" };
                         st.cfg.apply_preset(name);
                         st.active_preset = Some(i);
-                        st.status = format!("ПРЕСЕТ · {}", ["ЛЁГКИЙ", "СРЕДНИЙ", "МЕТЕЛЬ"][i]);
+                        st.status = ["Лёгкий", "Средний", "Метель"][i].to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
-                    Hit::Slider(idx) => {
-                        st.dragging_slider = Some(idx);
+                    Hit::Slider(i) => {
+                        st.dragging_slider = Some(i);
                         win32::SetCapture(hwnd);
-                        if let Some(def) = active_sliders(st.tab).iter().find(|d| d.idx == idx) {
-                            let tr = slider_track_rect(def);
-                            let norm = ((mx - tr.x) / tr.w).clamp(0.0, 1.0);
-                            set_slider_value(&mut st.cfg, idx, norm);
-                            st.active_preset = None;
-                            st.status = "ИЗМЕНЕНО · НЕ СОХРАНЕНО".to_string();
-                            LIVE_DIRTY.store(true, Ordering::Relaxed);
-                            render(&mut st);
-                        }
+                        let tr = slider_track_rect(i);
+                        let norm = ((mx - tr.x) / tr.w).clamp(0.0, 1.0);
+                        set_slider_value(&mut st.cfg, i, norm);
+                        st.active_preset = None;
+                        st.status = "Не сохранено".to_string();
+                        LIVE_DIRTY.store(true, Ordering::Relaxed);
+                        render(&mut st);
                     }
                     Hit::Fps(i) => {
                         st.cfg.fps = FPS_OPTIONS[i];
-                        st.status = format!("ЧАСТОТА · {} FPS", FPS_OPTIONS[i]);
+                        st.status = format!("{} FPS", FPS_OPTIONS[i]);
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
-                    Hit::Toggle(tidx) => {
-                        flip_toggle(&mut st.cfg, tidx);
-                        st.status = "ИЗМЕНЕНО · НЕ СОХРАНЕНО".to_string();
+                    Hit::Toggle(i) => {
+                        flip_toggle(&mut st.cfg, i);
+                        st.status = "Не сохранено".to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
@@ -1317,21 +937,23 @@ unsafe extern "system" fn settings_wnd_proc(
                         st.cfg.top = p.top;
                         st.cfg.mid = p.mid;
                         st.cfg.shadow = p.shadow;
-                        st.status = format!("ПАЛИТРА · {}", p.name.to_uppercase());
+                        st.status = p.name.to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
                     Hit::Save => {
                         match st.cfg.save(&st.cfg_path) {
-                            Ok(_) => st.status = "СОХРАНЕНО В WINSNOWFALL.CONF".to_string(),
-                            Err(_) => st.status = "ОШИБКА СОХРАНЕНИЯ".to_string(),
+                            Ok(_) => st.status = "Сохранено".to_string(),
+                            Err(_) => st.status = "Ошибка".to_string(),
                         }
                         render(&mut st);
                     }
                     Hit::Reset => {
+                        let keep_dark = st.cfg.dark_theme;
                         st.cfg = Config::default();
+                        st.cfg.dark_theme = keep_dark;
                         st.active_preset = Some(1);
-                        st.status = "СБРОШЕНО ПО УМОЛЧАНИЮ".to_string();
+                        st.status = "Сброшено".to_string();
                         LIVE_DIRTY.store(true, Ordering::Relaxed);
                         render(&mut st);
                     }
@@ -1409,12 +1031,7 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
         st.cfg_path = cfg_path.clone();
 
         if st.hwnd.is_null() {
-            let (chrome, blur, grain) = build_scene();
-            st.chrome_outside = chrome;
-            st.panel_blurred_rgb = blur;
-            st.grain = grain;
-
-            let cls = win32::wide("WinsnowfallSmokeChrome");
+            let cls = win32::wide("WinsnowfallNeuSettings");
             let wc = win32::WNDCLASSEXW {
                 cbSize: std::mem::size_of::<win32::WNDCLASSEXW>() as u32,
                 style: 0,
@@ -1439,7 +1056,7 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
             let title = win32::wide("Winsnowfall");
             let hwnd = unsafe {
                 win32::CreateWindowExW(
-                    win32::WS_EX_LAYERED | win32::WS_EX_TOPMOST | win32::WS_EX_TOOLWINDOW,
+                    win32::WS_EX_TOPMOST | win32::WS_EX_TOOLWINDOW,
                     cls.as_ptr(),
                     title.as_ptr(),
                     win32::WS_POPUP,
@@ -1455,6 +1072,17 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
             };
             st.hwnd = hwnd;
 
+            unsafe {
+                let round: i32 = win32::DWMWCP_ROUND;
+                win32::DwmSetWindowAttribute(
+                    hwnd,
+                    win32::DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &round as *const _ as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+            sync_dwm_theme(hwnd, st.cfg.dark_theme);
+
             let (dc, dib, old, bits) = create_dib(WIN_W, WIN_H);
             st.mem_dc = dc; st.dib = dib; st.old_obj = old; st.bits = bits;
 
@@ -1463,17 +1091,16 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
 
             let face = win32::wide("Segoe UI");
             unsafe {
-                st.font_display = win32::CreateFontW(-42, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
-                st.font_display_sub = win32::CreateFontW(-28, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
-                st.font_header = win32::CreateFontW(-12, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
-                st.font_nav = win32::CreateFontW(-11, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
+                st.font_title = win32::CreateFontW(-17, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
+                st.font_sub = win32::CreateFontW(-10, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_reg = win32::CreateFontW(-13, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_semi = win32::CreateFontW(-12, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
-                st.font_badge = win32::CreateFontW(-10, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
+                st.font_small = win32::CreateFontW(-11, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
             }
         }
 
-        st.status = "LIVE · WINSNOWFALL.CONF".to_string();
+        sync_dwm_theme(st.hwnd, st.cfg.dark_theme);
+        st.status = "На лету".to_string();
         st.visible = true;
         render(&mut st);
         unsafe {

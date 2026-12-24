@@ -19,6 +19,7 @@ pub struct Config {
     pub mouse: bool,
     pub snow_in_windows: bool,
     pub taskbar_snow: bool,
+    pub dark_theme: bool,
 
     pub icicles: bool,
     pub icicle_max_len: f32,
@@ -49,6 +50,7 @@ impl Default for Config {
             mouse: true,
             snow_in_windows: true,
             taskbar_snow: true,
+            dark_theme: true,
 
             icicles: true,
             icicle_max_len: 22.0,
@@ -169,6 +171,8 @@ impl Config {
                 "mouse" => c.mouse = parse_bool(v),
                 "snow_in_windows" => c.snow_in_windows = parse_bool(v),
                 "taskbar_snow" => c.taskbar_snow = parse_bool(v),
+                "dark_theme" => c.dark_theme = parse_bool(v),
+                "ui_theme" => c.dark_theme = !v.eq_ignore_ascii_case("light"),
                 "icicles" => c.icicles = parse_bool(v),
                 "icicle_max_len" => c.icicle_max_len = fv.clamp(6.0, 60.0),
                 "drift" => c.drift = fv.clamp(0.0, 2.5),
@@ -220,6 +224,7 @@ fps             = {}        ; целевая частота кадров (15..24
 snow_in_windows = {}     ; true = поверх окон, false = только за окнами (на рабочем столе)\n\
 taskbar_snow    = {}     ; накопление снега на нижней панели задач\n\
 mouse           = {}     ; взаимодействие с курсором\n\
+ui_theme        = {}     ; тема меню настроек (dark / light)\n\
 \n\
 ; --- Ветер и сугробы ---\n\
 wind            = {:.0}       ; базовый ветер px/s (минус = влево)\n\
@@ -251,6 +256,7 @@ color_shadow    = {}  ; холодная полутень\n\
             self.snow_in_windows,
             self.taskbar_snow,
             self.mouse,
+            if self.dark_theme { "dark" } else { "light" },
             self.wind,
             self.gust,
             self.turbulence,

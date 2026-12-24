@@ -1,6 +1,6 @@
 [package]
 name = "winsnowfall"
-version = "0.3.6"
+version = "0.3.2"
 edition = "2021"
 description = "Interactive desktop snow overlay for Windows 10/11 (Rust edition)"
 
