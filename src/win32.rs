@@ -106,7 +106,21 @@ pub const WM_DESTROY: UINT = 0x0002;
 pub const WM_COMMAND: UINT = 0x0111;
 pub const WM_RBUTTONUP: UINT = 0x0205;
 pub const WM_LBUTTONDBLCLK: UINT = 0x0203;
+pub const WM_MOUSEMOVE: UINT = 0x0200;
+pub const WM_LBUTTONDOWN: UINT = 0x0201;
+pub const WM_LBUTTONUP: UINT = 0x0202;
+pub const WM_MOUSELEAVE: UINT = 0x02A3;
 pub const WM_QUIT: UINT = 0x0012;
+pub const DT_LEFT: UINT = 0x0000;
+pub const DT_CENTER: UINT = 0x0001;
+pub const DT_RIGHT: UINT = 0x0002;
+pub const DT_VCENTER: UINT = 0x0004;
+pub const DT_SINGLELINE: UINT = 0x0020;
+pub const DT_NOCLIP: UINT = 0x0100;
+pub const TRANSPARENT: INT = 1;
+pub const ANTIALIASED_QUALITY: DWORD = 4;
+pub const FW_BOLD: INT = 700;
+pub const IDC_HAND: usize = 32649;
 pub const WM_USER: UINT = 0x0400;
 pub const WM_TRAYICON: UINT = WM_USER + 1;
 
@@ -324,7 +338,22 @@ extern "system" {
     pub fn GetWindowTextW(hWnd: HWND, lpString: LPWSTR, nMaxCount: INT) -> INT;
     pub fn GetSystemMetrics(nIndex: INT) -> INT;
     pub fn LoadCursorW(hInstance: HINSTANCE, lpCursorName: LPCWSTR) -> HCURSOR;
+    pub fn SetCursor(hCursor: HCURSOR) -> HCURSOR;
+    pub fn SetCapture(hWnd: HWND) -> HWND;
+    pub fn ReleaseCapture() -> BOOL;
+    pub fn DrawTextW(hdc: HDC, lpchText: LPCWSTR, cchText: INT, lprc: *mut RECT, format: UINT) -> INT;
+    pub fn TrackMouseEvent(lpEventTrack: *mut TRACKMOUSEEVENT) -> BOOL;
 }
+
+#[repr(C)]
+pub struct TRACKMOUSEEVENT {
+    pub cbSize: DWORD,
+    pub dwFlags: DWORD,
+    pub hwndTrack: HWND,
+    pub dwHoverTime: DWORD,
+}
+
+pub const TME_LEAVE: DWORD = 0x0002;
 
 #[link(name = "comctl32")]
 extern "system" {
@@ -346,6 +375,8 @@ extern "system" {
     pub fn SelectObject(hdc: HDC, h: HGDIOBJ) -> HGDIOBJ;
     pub fn DeleteObject(ho: HGDIOBJ) -> BOOL;
     pub fn CreateBitmap(nWidth: INT, nHeight: INT, nPlanes: UINT, nBitCount: UINT, lpBits: *const c_void) -> HBITMAP;
+    pub fn SetBkMode(hdc: HDC, mode: INT) -> INT;
+    pub fn SetTextColor(hdc: HDC, color: DWORD) -> DWORD;
     pub fn CreateFontW(
         cHeight: INT,
         cWidth: INT,
