@@ -29,45 +29,42 @@ const PALETTES: [PalettePreset; 5] = [
 pub static LIVE_DIRTY: AtomicBool = AtomicBool::new(false);
 pub static OPEN_FILE_REQ: AtomicBool = AtomicBool::new(false);
 
-// Calm tactile Neumorphism theme tokens (Dark default <-> Light)
+// Clean flat minimalist monochrome themes (Dark default <-> Light)
 #[derive(Clone, Copy)]
 struct Theme {
     bg: [f32; 3],
-    shadow_dark: [f32; 3],
-    shadow_light: [f32; 3],
-    shadow_alpha: f32,
-    light_alpha: f32,
+    surface: [f32; 3],
+    border: [f32; 3],
+    border_strong: [f32; 3],
     text_pri: [f32; 3],
     text_sec: [f32; 3],
     accent: [f32; 3],
     on_accent: [f32; 3],
-    divider: f32,
+    track: [f32; 3],
 }
 
 const THEME_DARK: Theme = Theme {
-    bg: [0.118, 0.125, 0.141],           // #1E2024
-    shadow_dark: [0.055, 0.059, 0.071],  // #0E0F12
-    shadow_light: [0.220, 0.235, 0.267], // #383C44
-    shadow_alpha: 0.78,
-    light_alpha: 0.52,
-    text_pri: [0.925, 0.933, 0.949],     // #ECEEF2
-    text_sec: [0.525, 0.549, 0.596],     // #868C98
-    accent: [0.945, 0.949, 0.961],       // #F1F2F5 (pure white monochrome)
-    on_accent: [0.098, 0.106, 0.125],    // #191B20
-    divider: 0.07,
+    bg: [0.078, 0.078, 0.086],            // #141416
+    surface: [0.114, 0.114, 0.125],       // #1D1D20
+    border: [0.173, 0.173, 0.188],        // #2C2C30
+    border_strong: [0.30, 0.30, 0.33],    // #4D4D54
+    text_pri: [0.945, 0.945, 0.955],      // #F1F1F3
+    text_sec: [0.545, 0.545, 0.576],      // #8B8B93
+    accent: [0.945, 0.945, 0.955],        // #F1F1F3 (white)
+    on_accent: [0.078, 0.078, 0.086],     // #141416
+    track: [0.20, 0.20, 0.22],            // #333338
 };
 
 const THEME_LIGHT: Theme = Theme {
-    bg: [0.902, 0.914, 0.937],           // #E6E9EF
-    shadow_dark: [0.686, 0.718, 0.776],  // #AFB7C6
-    shadow_light: [1.0, 1.0, 1.0],       // #FFFFFF
-    shadow_alpha: 0.68,
-    light_alpha: 0.92,
-    text_pri: [0.118, 0.133, 0.161],     // #1E2229
-    text_sec: [0.424, 0.455, 0.518],     // #6C7484
-    accent: [0.145, 0.157, 0.188],       // #252830 (monochrome graphite for contrast)
-    on_accent: [0.965, 0.969, 0.980],    // #F6F7FA
-    divider: 0.09,
+    bg: [0.969, 0.969, 0.973],            // #F7F7F8
+    surface: [1.0, 1.0, 1.0],             // #FFFFFF
+    border: [0.878, 0.878, 0.894],        // #E0E0E4
+    border_strong: [0.70, 0.70, 0.73],    // #B3B3BA
+    text_pri: [0.094, 0.094, 0.106],      // #18181B
+    text_sec: [0.443, 0.443, 0.478],      // #71717A
+    accent: [0.094, 0.094, 0.106],        // #18181B (graphite)
+    on_accent: [0.98, 0.98, 0.99],        // #FAFAFC
+    track: [0.85, 0.85, 0.87],            // #D9D9DE
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -323,89 +320,34 @@ fn draw_line_aa(buf: &mut [u32], x0: f32, y0: f32, x1: f32, y1: f32, width: f32,
     }
 }
 
-/// True tactile raised neumorphic rounded rectangle (soft light top-left, soft dark bottom-right)
-fn neu_raised(buf: &mut [u32], rect: RectF, radius: f32, off: f32, blur: f32, th: &Theme) {
+fn stroke_rrect(buf: &mut [u32], rect: RectF, radius: f32, thickness: f32, col: [f32; 3], alpha: f32) {
     let cx = rect.x + rect.w * 0.5;
     let cy = rect.y + rect.h * 0.5;
     let hw = rect.w * 0.5;
     let hh = rect.h * 0.5;
-    let pad = off + blur + 2.0;
-    let x0 = (rect.x - pad).floor().max(0.0) as i32;
-    let x1 = (rect.x + rect.w + pad).ceil().min(WIN_W as f32 - 1.0) as i32;
-    let y0 = (rect.y - pad).floor().max(0.0) as i32;
-    let y1 = (rect.y + rect.h + pad).ceil().min(WIN_H as f32 - 1.0) as i32;
-
+    let x0 = (rect.x - 2.0).floor().max(0.0) as i32;
+    let x1 = (rect.x + rect.w + 2.0).ceil().min(WIN_W as f32 - 1.0) as i32;
+    let y0 = (rect.y - 2.0).floor().max(0.0) as i32;
+    let y1 = (rect.y + rect.h + 2.0).ceil().min(WIN_H as f32 - 1.0) as i32;
+    let ht = thickness * 0.5;
     for y in y0..=y1 {
-        let py = y as f32 + 0.5;
         let row = (y * WIN_W) as usize;
         for x in x0..=x1 {
-            let px = x as f32 + 0.5;
-            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, radius);
-            if d > 0.0 {
-                // Dark drop shadow (bottom-right)
-                let dd = sd_rounded_rect(px - off, py - off, cx, cy, hw, hh, radius);
-                if dd < blur {
-                    let s = (1.0 - (dd.max(0.0)) / blur).clamp(0.0, 1.0);
-                    blend_px(&mut buf[row + x as usize], th.shadow_dark[0], th.shadow_dark[1], th.shadow_dark[2], s * s * th.shadow_alpha);
-                }
-                // Light highlight shadow (top-left)
-                let dl = sd_rounded_rect(px + off, py + off, cx, cy, hw, hh, radius);
-                if dl < blur {
-                    let s = (1.0 - (dl.max(0.0)) / blur).clamp(0.0, 1.0);
-                    blend_px(&mut buf[row + x as usize], th.shadow_light[0], th.shadow_light[1], th.shadow_light[2], s * s * th.light_alpha);
-                }
-            }
+            let d = sd_rounded_rect(x as f32 + 0.5, y as f32 + 0.5, cx, cy, hw, hh, radius).abs() - ht;
             if d < 0.8 {
-                let cov = (0.5 - d).clamp(0.0, 1.0);
-                // Very slight matte dome shading for tactile feel
-                let vy = ((py - rect.y) / rect.h.max(1.0) - 0.5) * -0.025;
-                blend_px(&mut buf[row + x as usize], th.bg[0] + vy, th.bg[1] + vy, th.bg[2] + vy, cov);
+                blend_px(&mut buf[row + x as usize], col[0], col[1], col[2], alpha * (0.5 - d).clamp(0.0, 1.0));
             }
         }
     }
 }
 
-/// True tactile inset / pressed neumorphic rounded rectangle
-fn neu_inset(buf: &mut [u32], rect: RectF, radius: f32, off: f32, blur: f32, th: &Theme) {
-    let cx = rect.x + rect.w * 0.5;
-    let cy = rect.y + rect.h * 0.5;
-    let hw = rect.w * 0.5;
-    let hh = rect.h * 0.5;
-    let x0 = (rect.x - 1.5).floor().max(0.0) as i32;
-    let x1 = (rect.x + rect.w + 1.5).ceil().min(WIN_W as f32 - 1.0) as i32;
-    let y0 = (rect.y - 1.5).floor().max(0.0) as i32;
-    let y1 = (rect.y + rect.h + 1.5).ceil().min(WIN_H as f32 - 1.0) as i32;
-
-    for y in y0..=y1 {
-        let py = y as f32 + 0.5;
-        let row = (y * WIN_W) as usize;
-        for x in x0..=x1 {
-            let px = x as f32 + 0.5;
-            let d = sd_rounded_rect(px, py, cx, cy, hw, hh, radius);
-            if d < 0.8 {
-                let cov = (0.5 - d).clamp(0.0, 1.0);
-                blend_px(&mut buf[row + x as usize], th.bg[0] - 0.012, th.bg[1] - 0.012, th.bg[2] - 0.012, cov);
-
-                // Inner dark shadow on top-left interior
-                let dd = -sd_rounded_rect(px - off, py - off, cx, cy, hw, hh, radius);
-                if dd < blur {
-                    let s = (1.0 - dd.max(0.0) / blur).clamp(0.0, 1.0);
-                    blend_px(&mut buf[row + x as usize], th.shadow_dark[0], th.shadow_dark[1], th.shadow_dark[2], s * s * th.shadow_alpha * 0.85 * cov);
-                }
-                // Inner light bounce on bottom-right interior
-                let dl = -sd_rounded_rect(px + off, py + off, cx, cy, hw, hh, radius);
-                if dl < blur {
-                    let s = (1.0 - dl.max(0.0) / blur).clamp(0.0, 1.0);
-                    blend_px(&mut buf[row + x as usize], th.shadow_light[0], th.shadow_light[1], th.shadow_light[2], s * s * th.light_alpha * 0.72 * cov);
-                }
-            }
-        }
+fn flat_btn(buf: &mut [u32], rect: RectF, radius: f32, active: bool, hover: bool, th: &Theme) {
+    if active {
+        fill_rrect(buf, rect, radius, th.accent, 1.0);
+    } else {
+        fill_rrect(buf, rect, radius, if hover { th.border } else { th.surface }, 1.0);
+        stroke_rrect(buf, rect, radius, 1.0, if hover { th.border_strong } else { th.border }, 1.0);
     }
-}
-
-fn neu_knob(buf: &mut [u32], cx: f32, cy: f32, r: f32, th: &Theme) {
-    let rect = RectF { x: cx - r, y: cy - r, w: r * 2.0, h: r * 2.0 };
-    neu_raised(buf, rect, r, 2.2, 4.5, th);
 }
 
 // ============================================================ Layout geometry
@@ -638,128 +580,103 @@ fn render(st: &mut NeuUi) {
 
     let dark = st.cfg.dark_theme;
     let th = if dark { THEME_DARK } else { THEME_LIGHT };
-    let bg_u32 = pack_rgb(th.bg);
-    st.buf.fill(bg_u32);
+    st.buf.fill(pack_rgb(th.bg));
 
-    // Header: Theme switch pill (raised) + Close circle button (raised/pressed on hover)
+    // Crisp 1px outer frame border
+    stroke_rrect(&mut st.buf, RectF { x: 0.5, y: 0.5, w: WIN_W as f32 - 1.0, h: WIN_H as f32 - 1.0 }, 8.0, 1.0, th.border, 1.0);
+
+    // Header: Theme switch button + Close button
     let tb = theme_btn_rect();
-    neu_raised(&mut st.buf, tb, 14.0, 2.8, 5.5, &th);
-    // Tiny moon/sun geometric icon
-    let ix = tb.x + 17.0;
+    flat_btn(&mut st.buf, tb, 6.0, false, st.hover == Hit::ThemeToggle, &th);
+    let ix = tb.x + 16.0;
     let iy = tb.y + tb.h * 0.5;
     if dark {
-        fill_circle(&mut st.buf, ix, iy, 5.2, th.text_pri, 0.90);
-        fill_circle(&mut st.buf, ix + 2.2, iy - 1.6, 4.4, th.bg, 1.0);
+        fill_circle(&mut st.buf, ix, iy, 5.0, th.text_pri, 0.90);
+        fill_circle(&mut st.buf, ix + 2.2, iy - 1.5, 4.2, if st.hover == Hit::ThemeToggle { th.border } else { th.surface }, 1.0);
     } else {
-        fill_circle(&mut st.buf, ix, iy, 4.0, th.text_pri, 0.90);
-        stroke_circle(&mut st.buf, ix, iy, 6.4, 1.1, th.text_pri, 0.45);
+        fill_circle(&mut st.buf, ix, iy, 3.8, th.text_pri, 0.90);
+        stroke_circle(&mut st.buf, ix, iy, 6.0, 1.1, th.text_pri, 0.45);
     }
 
     let (ccx, ccy) = close_btn_center();
     let close_rect = RectF { x: ccx - 14.0, y: ccy - 14.0, w: 28.0, h: 28.0 };
-    if st.hover == Hit::Close {
-        neu_inset(&mut st.buf, close_rect, 14.0, 2.2, 4.5, &th);
-    } else {
-        neu_raised(&mut st.buf, close_rect, 14.0, 2.8, 5.5, &th);
-    }
-    draw_line_aa(&mut st.buf, ccx - 4.0, ccy - 4.0, ccx + 4.0, ccy + 4.0, 1.5, th.text_sec, 0.95);
-    draw_line_aa(&mut st.buf, ccx + 4.0, ccy - 4.0, ccx - 4.0, ccy + 4.0, 1.5, th.text_sec, 0.95);
+    flat_btn(&mut st.buf, close_rect, 6.0, false, st.hover == Hit::Close, &th);
+    draw_line_aa(&mut st.buf, ccx - 4.0, ccy - 4.0, ccx + 4.0, ccy + 4.0, 1.4, th.text_sec, 0.95);
+    draw_line_aa(&mut st.buf, ccx + 4.0, ccy - 4.0, ccx - 4.0, ccy + 4.0, 1.4, th.text_sec, 0.95);
 
-    // Subtle hairline under header
-    let div_col = if dark { [1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0] };
-    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 60.0, div_col, th.divider);
+    draw_hline(&mut st.buf, 0.0, WIN_W as f32, 60.0, th.border, 1.0);
 
-    // Presets (raised inactive, inset pressed active!)
+    // Flat Presets
     for i in 0..3 {
-        let r = preset_rect(i);
-        if st.active_preset == Some(i) {
-            neu_inset(&mut st.buf, r, 11.0, 2.6, 5.5, &th);
-        } else {
-            neu_raised(&mut st.buf, r, 11.0, 3.2, 6.5, &th);
-        }
+        flat_btn(&mut st.buf, preset_rect(i), 6.0, st.active_preset == Some(i), st.hover == Hit::Preset(i), &th);
     }
 
-    // Sliders (recessed inset track + smooth accent fill + raised circular knob)
+    // Flat Sliders (2px crisp track + white/graphite fill + crisp circular knob)
     for i in 0..SLIDERS.len() {
         let tr = slider_track_rect(i);
         let s = &SLIDERS[i];
         let norm = ((slider_value(&st.cfg, i) - s.min) / (s.max - s.min)).clamp(0.0, 1.0);
+        let track_y = tr.y + tr.h * 0.5 - 1.5;
+        let flat_tr = RectF { x: tr.x, y: track_y, w: tr.w, h: 3.0 };
         let knob_x = tr.x + norm * tr.w;
         let knob_y = tr.y + tr.h * 0.5;
         let active = st.dragging_slider == Some(i) || st.hover == Hit::Slider(i);
 
-        neu_inset(&mut st.buf, tr, 4.0, 1.6, 3.5, &th);
-        if norm > 0.01 {
-            let fill = RectF { x: tr.x + 1.0, y: tr.y + 1.5, w: (norm * (tr.w - 2.0)).max(5.0), h: tr.h - 3.0 };
-            fill_rrect(&mut st.buf, fill, 2.5, th.accent, 0.92);
+        fill_rrect(&mut st.buf, flat_tr, 1.5, th.track, 1.0);
+        if norm > 0.005 {
+            let fill = RectF { x: flat_tr.x, y: flat_tr.y, w: (norm * flat_tr.w).max(3.0), h: 3.0 };
+            fill_rrect(&mut st.buf, fill, 1.5, th.accent, 1.0);
         }
-        neu_knob(&mut st.buf, knob_x, knob_y, if active { 9.5 } else { 8.5 }, &th);
-        fill_circle(&mut st.buf, knob_x, knob_y, 2.8, th.accent, if active { 1.0 } else { 0.80 });
+        fill_circle(&mut st.buf, knob_x, knob_y, if active { 7.5 } else { 6.5 }, th.accent, 1.0);
     }
 
-    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 408.0, div_col, th.divider);
+    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 408.0, th.border, 1.0);
 
-    // FPS buttons (raised / inset)
+    // Flat FPS buttons
     for i in 0..FPS_OPTIONS.len() {
-        let r = fps_rect(i);
-        if st.cfg.fps == FPS_OPTIONS[i] {
-            neu_inset(&mut st.buf, r, 9.0, 2.2, 4.5, &th);
-        } else {
-            neu_raised(&mut st.buf, r, 9.0, 2.6, 5.2, &th);
-        }
+        flat_btn(&mut st.buf, fps_rect(i), 6.0, st.cfg.fps == FPS_OPTIONS[i], st.hover == Hit::Fps(i), &th);
     }
 
-    // Toggle switches (inset pill track + raised sliding knob)
+    // Flat minimal pill toggles
     for i in 0..4 {
         let sw = toggle_switch_rect(i);
         let on = toggle_value(&st.cfg, i);
-        neu_inset(&mut st.buf, sw, 11.0, 2.0, 4.0, &th);
         if on {
-            let inner = RectF { x: sw.x + 2.0, y: sw.y + 2.0, w: sw.w - 4.0, h: sw.h - 4.0 };
-            fill_rrect(&mut st.buf, inner, 9.0, th.accent, 0.25);
+            fill_rrect(&mut st.buf, sw, 11.0, th.accent, 1.0);
+        } else {
+            fill_rrect(&mut st.buf, sw, 11.0, th.surface, 1.0);
+            stroke_rrect(&mut st.buf, sw, 11.0, 1.0, th.border_strong, 1.0);
         }
         let kx = if on { sw.x + sw.w - 11.0 } else { sw.x + 11.0 };
         let ky = sw.y + sw.h * 0.5;
-        neu_knob(&mut st.buf, kx, ky, 8.2, &th);
-        fill_circle(&mut st.buf, kx, ky, 2.8, if on { th.accent } else { th.text_sec }, 0.90);
+        fill_circle(&mut st.buf, kx, ky, 7.0, if on { th.on_accent } else { th.text_sec }, 1.0);
     }
 
-    // Palette dots inside tactile neumorphic rings
+    // Flat Palette dots with crisp ring
     for i in 0..PALETTES.len() {
         let (px, py) = palette_dot_center(i);
         let p = &PALETTES[i];
         let active = is_active_palette(&st.cfg, i);
-        let outer = RectF { x: px - 14.0, y: py - 14.0, w: 28.0, h: 28.0 };
         if active {
-            neu_inset(&mut st.buf, outer, 14.0, 2.2, 4.5, &th);
-            stroke_circle(&mut st.buf, px, py, 10.6, 1.5, th.accent, 0.92);
-        } else {
-            neu_raised(&mut st.buf, outer, 14.0, 2.6, 5.2, &th);
+            stroke_circle(&mut st.buf, px, py, 12.0, 1.5, th.accent, 1.0);
+        } else if st.hover == Hit::Palette(i) {
+            stroke_circle(&mut st.buf, px, py, 12.0, 1.0, th.border_strong, 1.0);
         }
-        fill_circle(&mut st.buf, px, py, 7.6, p.top, 0.98);
-        fill_circle(&mut st.buf, px + 1.5, py + 1.5, 4.6, p.shadow, 0.78);
+        fill_circle(&mut st.buf, px, py, 8.2, p.top, 1.0);
+        fill_circle(&mut st.buf, px + 1.4, py + 1.4, 4.8, p.shadow, 0.80);
     }
 
-    draw_hline(&mut st.buf, 24.0, WIN_W as f32 - 24.0, 592.0, div_col, th.divider);
+    draw_hline(&mut st.buf, 0.0, WIN_W as f32, 592.0, th.border, 1.0);
 
-    // Bottom action buttons
+    // Flat bottom action buttons
     let sb = save_btn_rect();
-    neu_raised(&mut st.buf, sb, 12.0, 3.0, 6.0, &th);
-    fill_rrect(&mut st.buf, RectF { x: sb.x + 1.0, y: sb.y + 1.0, w: sb.w - 2.0, h: sb.h - 2.0 }, 11.0, th.accent, if st.hover == Hit::Save { 1.0 } else { 0.90 });
+    flat_btn(&mut st.buf, sb, 6.0, true, st.hover == Hit::Save, &th);
 
     let rb = reset_btn_rect();
-    if st.hover == Hit::Reset {
-        neu_inset(&mut st.buf, rb, 12.0, 2.2, 4.5, &th);
-    } else {
-        neu_raised(&mut st.buf, rb, 12.0, 2.8, 5.5, &th);
-    }
+    flat_btn(&mut st.buf, rb, 6.0, false, st.hover == Hit::Reset, &th);
 
     let fb = file_btn_rect();
-    if st.hover == Hit::OpenFile {
-        neu_inset(&mut st.buf, fb, 12.0, 2.2, 4.5, &th);
-    } else {
-        neu_raised(&mut st.buf, fb, 12.0, 2.8, 5.5, &th);
-    }
+    flat_btn(&mut st.buf, fb, 6.0, false, st.hover == Hit::OpenFile, &th);
 
     // Text pass
     let f_title = st.font_title;
@@ -768,25 +685,25 @@ fn render(st: &mut NeuUi) {
     let f_semi = st.font_semi;
     let f_small = st.font_small;
 
-    draw_text(st, "Winsnowfall", RectF { x: 24.0, y: 12.0, w: 180.0, h: 24.0 }, f_title, th.text_pri, 0.96, win32::DT_LEFT);
-    draw_text(st, "v0.3.2 · Настройки", RectF { x: 24.0, y: 34.0, w: 180.0, h: 16.0 }, f_sub, th.text_sec, 0.88, win32::DT_LEFT);
-    draw_text(st, if dark { "Тёмная" } else { "Светлая" }, RectF { x: tb.x + 25.0, y: tb.y, w: tb.w - 29.0, h: tb.h }, f_small, th.text_pri, 0.92, win32::DT_CENTER);
+    draw_text(st, "Winsnowfall", RectF { x: 24.0, y: 12.0, w: 180.0, h: 24.0 }, f_title, th.text_pri, 1.0, win32::DT_LEFT);
+    draw_text(st, "v0.3.2 · Настройки", RectF { x: 24.0, y: 34.0, w: 180.0, h: 16.0 }, f_sub, th.text_sec, 1.0, win32::DT_LEFT);
+    draw_text(st, if dark { "Тёмная" } else { "Светлая" }, RectF { x: tb.x + 24.0, y: tb.y, w: tb.w - 28.0, h: tb.h }, f_small, th.text_pri, 1.0, win32::DT_CENTER);
 
     for (i, name) in ["Лёгкий", "Средний", "Метель"].iter().enumerate() {
         let active = st.active_preset == Some(i);
-        draw_text(st, name, preset_rect(i), if active { f_semi } else { f_reg }, if active { th.accent } else { th.text_sec }, 0.96, win32::DT_CENTER);
+        draw_text(st, name, preset_rect(i), if active { f_semi } else { f_reg }, if active { th.on_accent } else { th.text_sec }, 1.0, win32::DT_CENTER);
     }
 
     for (i, s) in SLIDERS.iter().enumerate() {
-        draw_text(st, s.label, RectF { x: 24.0, y: s.y, w: 132.0, h: 24.0 }, f_reg, th.text_pri, 0.90, win32::DT_LEFT);
+        draw_text(st, s.label, RectF { x: 24.0, y: s.y, w: 132.0, h: 24.0 }, f_reg, th.text_pri, 0.94, win32::DT_LEFT);
         let val_str = slider_label(&st.cfg, i);
-        draw_text(st, &val_str, RectF { x: 364.0, y: s.y, w: 52.0, h: 24.0 }, f_semi, th.text_sec, 0.96, win32::DT_RIGHT);
+        draw_text(st, &val_str, RectF { x: 364.0, y: s.y, w: 52.0, h: 24.0 }, f_semi, th.text_sec, 1.0, win32::DT_RIGHT);
     }
 
-    draw_text(st, "FPS", RectF { x: 24.0, y: 422.0, w: 72.0, h: 30.0 }, f_semi, th.text_pri, 0.90, win32::DT_LEFT);
+    draw_text(st, "FPS", RectF { x: 24.0, y: 422.0, w: 72.0, h: 30.0 }, f_semi, th.text_pri, 0.94, win32::DT_LEFT);
     for (i, f) in FPS_OPTIONS.iter().enumerate() {
         let active = st.cfg.fps == *f;
-        draw_text(st, &format!("{}", f), fps_rect(i), if active { f_semi } else { f_small }, if active { th.accent } else { th.text_sec }, 0.96, win32::DT_CENTER);
+        draw_text(st, &format!("{}", f), fps_rect(i), if active { f_semi } else { f_small }, if active { th.on_accent } else { th.text_sec }, 1.0, win32::DT_CENTER);
     }
 
     for (i, label) in TOGGLE_LABELS.iter().enumerate() {
