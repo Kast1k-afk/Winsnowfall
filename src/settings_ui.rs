@@ -52,8 +52,8 @@ const THEME_DARK: Theme = Theme {
     light_alpha: 0.52,
     text_pri: [0.925, 0.933, 0.949],     // #ECEEF2
     text_sec: [0.525, 0.549, 0.596],     // #868C98
-    accent: [0.424, 0.620, 1.0],         // #6C9EFF
-    on_accent: [0.075, 0.086, 0.118],
+    accent: [0.945, 0.949, 0.961],       // #F1F2F5 (pure white monochrome)
+    on_accent: [0.098, 0.106, 0.125],    // #191B20
     divider: 0.07,
 };
 
@@ -65,8 +65,8 @@ const THEME_LIGHT: Theme = Theme {
     light_alpha: 0.92,
     text_pri: [0.118, 0.133, 0.161],     // #1E2229
     text_sec: [0.424, 0.455, 0.518],     // #6C7484
-    accent: [0.294, 0.482, 0.925],       // #4B7BEC
-    on_accent: [1.0, 1.0, 1.0],
+    accent: [0.145, 0.157, 0.188],       // #252830 (monochrome graphite for contrast)
+    on_accent: [0.965, 0.969, 0.980],    // #F6F7FA
     divider: 0.09,
 };
 
@@ -1089,10 +1089,10 @@ pub fn show_settings(hinst: win32::HINSTANCE, current_cfg: &Config, cfg_path: &P
             let (tdc, tdib, told, tbits) = create_dib(WIN_W, WIN_H);
             st.txt_dc = tdc; st.txt_dib = tdib; st.txt_old = told; st.txt_bits = tbits;
 
-            let face = win32::wide("Segoe UI");
+            let face = win32::wide("Bahnschrift");
             unsafe {
-                st.font_title = win32::CreateFontW(-17, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
-                st.font_sub = win32::CreateFontW(-10, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
+                st.font_title = win32::CreateFontW(-19, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
+                st.font_sub = win32::CreateFontW(-11, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_reg = win32::CreateFontW(-13, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_semi = win32::CreateFontW(-12, 0, 0, 0, win32::FW_SEMIBOLD, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
                 st.font_small = win32::CreateFontW(-11, 0, 0, 0, win32::FW_NORMAL, 0, 0, 0, win32::DEFAULT_CHARSET, 0, 0, win32::ANTIALIASED_QUALITY, 0, face.as_ptr());
